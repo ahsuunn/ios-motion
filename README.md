@@ -22,7 +22,7 @@ An Omarchy shell plugin that tunes Hyprland's **workspace switch** and **scratch
 With the Omarchy plugin manager:
 
 ```bash
-omarchy plugin add https://github.com/ahsuunn/omarchy-ios-motion --enable --yes
+omarchy plugin add https://github.com/ahsuunn/ios-motion --enable --yes
 omarchy bar put ahsuunn.ios-motion --section left --after rob.scratchpad
 ```
 
