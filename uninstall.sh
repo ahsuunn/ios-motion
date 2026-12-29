@@ -10,8 +10,8 @@ omarchy plugin remove "$ID" --yes 2>/dev/null || true
 # Remove only files whose managed header or schema this plugin recognises.
 # User files in the settings directory are left untouched.
 if [[ -f "$ROOT/scripts/motion.py" ]]; then
-  python3 -S "$ROOT/scripts/motion.py" cleanup \
-    || echo "Could not verify owned files; left settings and toggle file in place." >&2
+  timeout 5s python3 -S "$ROOT/scripts/motion.py" cleanup \
+    || echo "Could not verify owned files within the deadline; left settings and toggle file in place." >&2
 else
   echo "Helper not found; left settings and toggle file in place." >&2
 fi

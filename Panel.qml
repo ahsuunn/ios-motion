@@ -627,6 +627,7 @@ Panel {
                 Text {
                   anchors.centerIn: parent
                   text: "󰐊"
+                  textFormat: Text.PlainText
                   color: root.textColor
                   font.family: "JetBrainsMono Nerd Font"
                   font.pixelSize: 15

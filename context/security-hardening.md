@@ -1,26 +1,41 @@
 # Security hardening from marketplace review
 
-The marketplace security review on issue #20076 reported three Medium items against commit `ed9451b`. This records what changed and why.
+The marketplace security review on issue #20076 reported Medium items in two rounds. This records what changed and why.
 
-## 1. Bounded settings reads and helper deadline
+## First review round, commit ed9451b -> 0.3.2
 
-- `scripts/motion.py` reads `settings.json` and `ios-motion.lua` through `read_bounded`: only regular files, at most 64 KiB, no symlink or FIFO reads. Stdin JSON is also capped at 64 KiB and must be a JSON object.
-- Settings files must be a JSON object that matches the plugin schema, or carry `"managedBy": "ahsuunn.ios-motion"`. Files written from 0.3.2 onward include the marker; earlier plugin settings without the marker are still accepted when they contain the `workspace` and `scratchpad` objects.
-- `Panel.qml` starts a 5 second deadline when `boot` or `save` starts. If the helper is still running at the deadline, the panel stops the Process, shows the failed status, and queues one retry of a pending save. A blocked settings path can no longer leave the panel stuck with `saveProc.running` set forever.
-- `apply_lua` keeps its existing 4 second `hyprctl eval` timeout.
+- Initial hardening added bounded reads, panel helper deadlines, ownership checks and an installer guard.
 
-## 2. File ownership before overwrite or removal
+## Re-review at d52da64 -> 0.3.3
 
-- The generated toggle file begins with the managed header `-- Managed by the Omarchy plugin ahsuunn.ios-motion. Do not edit by hand.` Before writing, the helper checks that an existing toggle file is a regular file with that header. A user-maintained `ios-motion.lua` is refused instead of overwritten.
-- Before replacing `settings.json`, the helper checks the marker or legacy plugin schema. A foreign or corrupt file is refused and left untouched.
-- `motion.py cleanup` removes only the owned toggle file and owned settings file. It removes the config directory only when it is empty; other files in `~/.config/omarchy-ios-motion` stay in place.
-- `uninstall.sh` now calls `motion.py cleanup` instead of `rm -f` and `rm -rf` on fixed paths.
+### Bounded reads without a pathname TOCTOU
 
-## 3. Installer scope
+`scripts/motion.py` reads `settings.json`, `ios-motion.lua` and `owner.json` through `read_bounded`: only regular files, at most 64 KiB, opened with `O_NOFOLLOW` and `O_NONBLOCK` and checked again with `fstat` on the open descriptor. A symlink or FIFO cannot be followed or block the helper, and the file type cannot change between check and read. Stdin JSON is capped at 64 KiB and must be a JSON object.
 
-- `install.sh` refuses to run if the destination is a symlink or a non-empty directory whose `manifest.json` does not declare `ahsuunn.ios-motion`.
-- The rsync into the plugin directory no longer uses `--delete`. It overwrites only files supplied by the checkout and leaves unrelated files in that directory alone.
+`Panel.qml` starts a 5 second deadline when `boot` or `save` starts. If the helper is still running at the deadline, the panel stops the Process, shows the failed status, and queues one retry of a pending save. `uninstall.sh` now wraps `motion.py cleanup` in `timeout 5s`. `apply_lua` keeps its 4 second `hyprctl eval` timeout.
+
+### Ownership record instead of generic markers
+
+Generic marker checks were not strong enough: two JSON keys or a copied toggle header could still match a user-maintained file. The plugin now keeps an explicit random ownership record.
+
+- `~/.config/omarchy-ios-motion/owner.json` contains `{"managedBy": "ahsuunn.ios-motion", "token": "<32 hex>"}`. It is written with the same 0600 atomic writer as settings. The token comes from `secrets.token_hex(16)`.
+- `settings.json` carries both `managedBy` and `ownerToken` matching the ownership record. It must also contain the `workspace` and `scratchpad` objects. A settings file without the matching marker and token is foreign, including legacy 0.3.2 files that lack the token; it is preserved and refused rather than overwritten or removed.
+- `ios-motion.lua` starts with the managed header and an `-- Owner token: <token>` line that must match the ownership record. A copied header without the token is foreign and is preserved.
+- `motion.py cleanup` removes only owned files: settings and the toggle file only when they validate against the ownership record, and `owner.json` only when its record is valid. Other files in the config directory are left alone, and the directory is removed only when empty.
+- No legacy schema or comment-only fallback accepts an existing settings or toggle file.
+
+### Installer scope
+
+- `install.sh` refuses a destination that is a symlink, a non-directory, not owned by the current user, missing a regular non-symlink `manifest.json` with id `ahsuunn.ios-motion`, or containing any symlink. Its rsync uses `--no-links` and no deletion option, so unrelated files in the plugin directory are preserved.
+- `uninstall.sh` calls `timeout 5s python3 -S motion.py cleanup` instead of deleting fixed paths.
+
+### Wider audit fixes
+
+- `is_number` catches `OverflowError` from huge JSON integers, so a numeric field such as `speedMs: 10**400` falls back instead of crashing the helper.
+- `basePreset` is restricted to the three known presets in both `Model.js` and `motion.py`; lookup uses an own-property check so values such as `__proto__`, `constructor` or `toString` cannot reach prototype members and break the panel.
+- Every QML `Text` element uses `Text.PlainText`, including the play glyph in `Panel.qml`.
+- README requirements now list `bash`, `rsync`, `jq` and coreutils `timeout`, and state that the installer and uninstaller run without sudo or pkexec.
 
 ## Verification
 
-`python3 -m unittest discover -s tests` now covers 16 tests, including oversized settings, wrong JSON type, FIFO settings paths, oversized stdin, refusal to replace unmanaged settings or toggle files, cleanup preserving user files and foreign toggles, and the installer refusing an unmanaged directory.
+`python3 -m unittest discover -s tests` covers 21 tests, including oversized settings, wrong JSON type, symlink and FIFO targets, owner record corruption, marker/token mismatches, refusal to replace unmanaged settings or toggles, cleanup preserving user files and foreign toggles, oversized stdin, huge integers, invalid `basePreset` values, Model preset validation through Node, installer refusal of unmanaged directories and symlinks, and the uninstaller deadline.

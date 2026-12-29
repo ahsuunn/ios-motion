@@ -10,17 +10,30 @@ if [[ -L "$DST" ]]; then
   echo "Refusing to install into symlink $DST." >&2
   exit 1
 fi
-if [[ -d "$DST" ]] && [[ -n "$(ls -A "$DST" 2>/dev/null)" ]]; then
-  if [[ ! -f "$DST/manifest.json" ]] || ! jq -e --arg id "$ID" '.id == $id' "$DST/manifest.json" >/dev/null 2>&1; then
+if [[ -e "$DST" && ! -d "$DST" ]]; then
+  echo "Refusing to install into non-directory $DST." >&2
+  exit 1
+fi
+if [[ -d "$DST" ]] && [[ -n "$(find "$DST" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
+  if [[ ! -O "$DST" ]]; then
+    echo "Refusing to install into $DST: directory is not owned by the current user." >&2
+    exit 1
+  fi
+  if [[ ! -f "$DST/manifest.json" ]] || [[ -L "$DST/manifest.json" ]] \
+    || ! jq -e --arg id "$ID" '.id == $id' "$DST/manifest.json" >/dev/null 2>&1; then
     echo "Refusing to install into $DST: directory is not managed by $ID." >&2
+    exit 1
+  fi
+  if [[ -n "$(find "$DST" -type l -print -quit 2>/dev/null)" ]]; then
+    echo "Refusing to install into $DST: directory contains symlinks." >&2
     exit 1
   fi
 fi
 
 mkdir -p "$DST"
 # Keep unrelated files that may already live in the plugin directory; only
-# overwrite the files this checkout provides.
-rsync -a \
+# overwrite regular files this checkout provides.
+rsync -a --no-links \
   --exclude '.git' \
   --exclude '.gitignore' \
   --exclude '.test-*' \

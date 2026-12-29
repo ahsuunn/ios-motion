@@ -87,7 +87,7 @@ var WORKSPACE_STYLES = ["slide", "fade", "slidefade"]
 var SCRATCHPAD_STYLES = ["bottom", "top", "fade"]
 
 function validPreset(id) {
-  return PRESETS[id] ? id : "tahoe"
+  return typeof id === "string" && Object.prototype.hasOwnProperty.call(PRESETS, id) ? id : "tahoe"
 }
 
 function curvesFor(presetId, kind, spring) {

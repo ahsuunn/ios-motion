@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -179,6 +180,8 @@ class MotionLuaTest(unittest.TestCase):
 
 
 class MotionSecurityTest(unittest.TestCase):
+    TOKEN = "a" * 32
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -191,8 +194,22 @@ class MotionSecurityTest(unittest.TestCase):
         )
         self.env.start()
         self.addCleanup(self.env.stop)
-        motion.settings_path().parent.mkdir(parents=True, exist_ok=True)
+        motion.config_dir().mkdir(parents=True, exist_ok=True)
         motion.lua_path().parent.mkdir(parents=True, exist_ok=True)
+
+    def write_owner(self, token=None):
+        token = token or self.TOKEN
+        motion.owner_path().write_text(
+            json.dumps({"managedBy": motion.PLUGIN_ID, "token": token}),
+            encoding="utf-8",
+        )
+        return token
+
+    def owned_settings(self, token=None):
+        token = token or self.TOKEN
+        settings = dict(TAHOE)
+        settings.update({"managedBy": motion.PLUGIN_ID, "ownerToken": token})
+        return settings
 
     def run_motion(self, command, payload=None):
         stdin = io.StringIO(json.dumps(payload) if payload is not None else "")
@@ -203,19 +220,35 @@ class MotionSecurityTest(unittest.TestCase):
             rc = motion.run(command)
         return rc, json.loads(out.getvalue())
 
-    def test_settings_size_type_and_non_regular_checks(self):
+    def test_settings_size_type_owner_and_non_regular_checks(self):
+        token = self.write_owner()
         path = motion.settings_path()
-        path.write_bytes(b'{"workspace":{},"scratchpad":{}}' + b" " * motion.MAX_SETTINGS_BYTES)
+        path.write_text(json.dumps(self.owned_settings(token)), encoding="utf-8")
+        self.assertEqual(motion.inspect_settings()[0], "owned")
+
+        path.write_bytes(path.read_bytes() + b" " * motion.MAX_SETTINGS_BYTES)
         self.assertEqual(motion.inspect_settings()[0], "foreign")
         self.assertIsNone(motion.read_saved())
 
         path.write_text("[]", encoding="utf-8")
         self.assertEqual(motion.inspect_settings()[0], "foreign")
 
+        # Marker or token alone is not enough.
         path.write_text(json.dumps(TAHOE), encoding="utf-8")
-        self.assertEqual(motion.inspect_settings()[0], "owned")
+        self.assertEqual(motion.inspect_settings()[0], "foreign")
+        path.write_text(json.dumps({"managedBy": motion.PLUGIN_ID, "ownerToken": "b" * 32, **TAHOE}), encoding="utf-8")
+        self.assertEqual(motion.inspect_settings()[0], "foreign")
 
+        # A symlink is foreign even when its target is a valid owned file.
+        target = Path(self.tmp.name) / "valid-target.json"
+        target.write_text(json.dumps(self.owned_settings(token)), encoding="utf-8")
         path.unlink()
+        os.symlink(target, path)
+        self.assertEqual(motion.inspect_settings()[0], "foreign")
+        self.assertIsNone(motion.read_saved())
+        path.unlink()
+        self.assertTrue(target.exists())
+
         os.mkfifo(path)
         self.assertEqual(motion.inspect_settings()[0], "foreign")
         self.assertIsNone(motion.read_saved())
@@ -225,7 +258,22 @@ class MotionSecurityTest(unittest.TestCase):
         with mock.patch.object(sys, "stdin", io.StringIO(huge)):
             self.assertIsNone(motion.read_stdin_json())
 
+    def test_huge_integer_and_invalid_base_preset(self):
+        self.assertFalse(motion.is_number(10**400))
+        state = motion.normalize(
+            {"workspace": dict(TAHOE["workspace"], speedMs=10**400), "scratchpad": TAHOE["scratchpad"]},
+            TAHOE,
+        )
+        self.assertEqual(state["workspace"]["speedMs"], 500)
+        for bad in ("__proto__", "constructor", "toString", "", 123):
+            state = motion.normalize(
+                {"preset": "custom", "basePreset": bad, "workspace": TAHOE["workspace"], "scratchpad": TAHOE["scratchpad"]},
+                TAHOE,
+            )
+            self.assertEqual(state["basePreset"], "tahoe")
+
     def test_refuses_unmanaged_settings_and_toggle(self):
+        self.write_owner()
         motion.settings_path().write_text('{"theme": "user"}\n', encoding="utf-8")
         rc, result = self.run_motion("save", TAHOE)
         self.assertEqual(rc, 1)
@@ -233,22 +281,42 @@ class MotionSecurityTest(unittest.TestCase):
         self.assertEqual(motion.settings_path().read_text(encoding="utf-8"), '{"theme": "user"}\n')
         motion.settings_path().unlink()
 
-        motion.lua_path().write_text("-- user-maintained toggle\n", encoding="utf-8")
+        # A toggle that only copies the header, without the owner token, is foreign.
+        motion.lua_path().write_text(motion.MANAGED_LUA_HEADER + "\n", encoding="utf-8")
         rc, result = self.run_motion("save", TAHOE)
         self.assertEqual(rc, 1)
         self.assertIn("unmanaged toggle file", result["error"])
-        self.assertEqual(motion.lua_path().read_text(encoding="utf-8"), "-- user-maintained toggle\n")
+        self.assertEqual(motion.lua_path().read_text(encoding="utf-8"), motion.MANAGED_LUA_HEADER + "\n")
         self.assertFalse(motion.settings_path().exists())
 
-    def test_writes_marker_and_cleanup_preserves_user_files(self):
+    def test_unmanaged_or_corrupt_owner_record_is_refused(self):
+        motion.owner_path().write_text("not json", encoding="utf-8")
+        rc, result = self.run_motion("save", TAHOE)
+        self.assertEqual(rc, 1)
+        self.assertIn("unmanaged ownership record", result["error"])
+        self.assertFalse(motion.settings_path().exists())
+        motion.owner_path().unlink()
+
+        motion.owner_path().write_text(json.dumps({"managedBy": motion.PLUGIN_ID, "token": "short"}), encoding="utf-8")
+        rc, result = self.run_motion("save", TAHOE)
+        self.assertEqual(rc, 1)
+        self.assertIn("unmanaged ownership record", result["error"])
+
+    def test_writes_owner_token_and_cleanup_preserves_user_files(self):
         rc, result = self.run_motion("save", TAHOE)
         self.assertEqual(rc, 0)
         self.assertTrue(result["ok"])
+        owner = json.loads(motion.owner_path().read_text(encoding="utf-8"))
+        self.assertEqual(owner["managedBy"], motion.PLUGIN_ID)
+        self.assertRegex(owner["token"], r"^[0-9a-f]{32}$")
         saved = json.loads(motion.settings_path().read_text(encoding="utf-8"))
         self.assertEqual(saved["managedBy"], motion.PLUGIN_ID)
-        self.assertTrue(motion.lua_path().read_text(encoding="utf-8").startswith(motion.MANAGED_LUA_HEADER))
+        self.assertEqual(saved["ownerToken"], owner["token"])
+        lua = motion.lua_path().read_text(encoding="utf-8")
+        self.assertTrue(lua.startswith(motion.MANAGED_LUA_HEADER + "\n" + motion.lua_owner_line(owner["token"]) + "\n"))
+        self.assertEqual(motion.inspect_lua(), "owned")
 
-        user_file = motion.settings_path().parent / "notes.txt"
+        user_file = motion.config_dir() / "notes.txt"
         user_file.write_text("keep me", encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -257,11 +325,13 @@ class MotionSecurityTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertFalse(motion.settings_path().exists())
         self.assertFalse(motion.lua_path().exists())
+        self.assertFalse(motion.owner_path().exists())
         self.assertEqual(user_file.read_text(encoding="utf-8"), "keep me")
-        self.assertTrue(motion.settings_path().parent.exists())
-        self.assertTrue(any("notes.txt" not in item for item in result["preserved"] + result["removed"]))
+        self.assertTrue(motion.config_dir().exists())
+        self.assertFalse(any("notes.txt" in item for item in result["removed"]))
 
     def test_cleanup_preserves_foreign_toggle(self):
+        self.write_owner()
         motion.lua_path().write_text("-- user toggle\n", encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -281,6 +351,39 @@ class MotionSecurityTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("not managed", result.stderr)
         self.assertEqual((dest / "notes.txt").read_text(encoding="utf-8"), "keep me")
+
+    def test_install_script_refuses_symlink_in_managed_directory(self):
+        dest = Path(os.environ["XDG_CONFIG_HOME"]) / "omarchy" / "plugins" / "ahsuunn.ios-motion"
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "manifest.json").write_text(json.dumps({"id": "ahsuunn.ios-motion"}), encoding="utf-8")
+        (dest / "outside").symlink_to(Path(self.tmp.name) / "outside")
+        result = subprocess.run(
+            [str(ROOT / "install.sh")], capture_output=True, text=True, env=os.environ
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("symlinks", result.stderr)
+        self.assertTrue((dest / "outside").is_symlink())
+
+    def test_uninstall_cleanup_has_deadline(self):
+        script = (ROOT / "uninstall.sh").read_text(encoding="utf-8")
+        self.assertIn("timeout 5s python3 -S", script)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_model_js_rejects_prototype_and_invalid_presets(self):
+        script = """
+const fs = require('fs'), vm = require('vm');
+const source = fs.readFileSync(process.argv[1], 'utf8').replace(/^\\.pragma library\\n/, '');
+const ctx = {}; vm.createContext(ctx); vm.runInContext(source, ctx);
+for (const id of ['__proto__', 'constructor', 'toString', '', 123]) {
+  if (ctx.validPreset(id) !== 'tahoe') process.exit(2);
+  if (ctx.stateForPreset(id).workspace.speedMs !== 500) process.exit(3);
+}
+if (ctx.validPreset('ios') !== 'ios' || ctx.stateForPreset('ios').workspace.speedMs !== 420) process.exit(4);
+"""
+        result = subprocess.run(
+            ["node", "-e", script, str(ROOT / "Model.js")], capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

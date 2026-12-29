@@ -21,6 +21,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -30,12 +32,18 @@ from pathlib import Path
 WORKSPACE_STYLES = {"slide", "fade", "slidefade"}
 SCRATCHPAD_STYLES = {"bottom", "top", "fade"}
 LUA_FILE_NAME = "ios-motion.lua"
+OWNER_FILE_NAME = "owner.json"
 PLUGIN_ID = "ahsuunn.ios-motion"
 MAX_SETTINGS_BYTES = 64 * 1024
 MAX_LUA_BYTES = 64 * 1024
+OWNER_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
 MANAGED_LUA_HEADER = (
     "-- Managed by the Omarchy plugin ahsuunn.ios-motion. Do not edit by hand."
 )
+
+
+def lua_owner_line(token: str) -> str:
+    return f"-- Owner token: {token}"
 
 
 def config_dir() -> Path:
@@ -56,8 +64,17 @@ def lua_path() -> Path:
     return state_dir() / LUA_FILE_NAME
 
 
+def owner_path() -> Path:
+    return config_dir() / OWNER_FILE_NAME
+
+
 def is_number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, ValueError):
+        return False
 
 
 def clamp(value: float, low: float, high: float) -> float:
@@ -77,32 +94,72 @@ def read_stdin_json():
 
 def read_bounded(path: Path, max_bytes: int) -> bytes:
     """Read a small regular file without following symlinks or blocking on FIFOs."""
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode):
-        raise ValueError("not a regular file")
-    if info.st_size > max_bytes:
-        raise ValueError("file too large")
-    with path.open("rb") as handle:
-        raw = handle.read(max_bytes + 1)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("not a regular file")
+        if info.st_size > max_bytes:
+            raise ValueError("file too large")
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            raw = handle.read(max_bytes + 1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
     if len(raw) > max_bytes:
         raise ValueError("file too large")
     return raw
 
 
-def is_managed_settings(data) -> bool:
-    if not isinstance(data, dict):
+def inspect_owner():
+    """Return ('missing' | 'owned' | 'foreign', token_or_none)."""
+    path = owner_path()
+    try:
+        raw = read_bounded(path, 4096)
+    except FileNotFoundError:
+        return "missing", None
+    except Exception:
+        return "foreign", None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return "foreign", None
+    if not isinstance(data, dict) or data.get("managedBy") != PLUGIN_ID:
+        return "foreign", None
+    token = data.get("token")
+    if not isinstance(token, str) or not OWNER_TOKEN_RE.fullmatch(token):
+        return "foreign", None
+    return "owned", token
+
+
+def is_managed_settings(data, token: str) -> bool:
+    return (
+        isinstance(data, dict)
+        and data.get("managedBy") == PLUGIN_ID
+        and data.get("ownerToken") == token
+        and isinstance(data.get("workspace"), dict)
+        and isinstance(data.get("scratchpad"), dict)
+    )
+
+
+def path_exists_lstat(path: Path) -> bool:
+    try:
+        path.lstat()
+        return True
+    except FileNotFoundError:
         return False
-    marker = data.get("managedBy")
-    if marker is not None:
-        return marker == PLUGIN_ID
-    # Settings written before 0.3.2 had no explicit marker. Accept only the
-    # schema this plugin writes.
-    return isinstance(data.get("workspace"), dict) and isinstance(data.get("scratchpad"), dict)
+    except OSError:
+        return True
 
 
 def inspect_settings():
     """Return ('missing' | 'owned' | 'foreign', parsed_dict_or_None)."""
     path = settings_path()
+    owner_status, token = inspect_owner()
+    if owner_status != "owned":
+        return ("foreign" if path_exists_lstat(path) else "missing"), None
     try:
         raw = read_bounded(path, MAX_SETTINGS_BYTES)
     except FileNotFoundError:
@@ -113,7 +170,7 @@ def inspect_settings():
         data = json.loads(raw.decode("utf-8"))
     except Exception:
         return "foreign", None
-    if not is_managed_settings(data):
+    if not is_managed_settings(data, token):
         return "foreign", None
     return "owned", data
 
@@ -121,15 +178,17 @@ def inspect_settings():
 def inspect_lua():
     """Return 'missing', 'owned' or 'foreign' for the generated toggle file."""
     path = lua_path()
+    owner_status, token = inspect_owner()
+    if owner_status != "owned":
+        return "foreign" if path_exists_lstat(path) else "missing"
     try:
         raw = read_bounded(path, MAX_LUA_BYTES)
     except FileNotFoundError:
         return "missing"
     except Exception:
         return "foreign"
-    if not raw.startswith(MANAGED_LUA_HEADER.encode("utf-8")):
-        return "foreign"
-    return "owned"
+    expected = f"{MANAGED_LUA_HEADER}\n{lua_owner_line(token)}\n".encode("utf-8")
+    return "owned" if raw.startswith(expected) else "foreign"
 
 
 def normalized_curve(value, fallback):
@@ -155,8 +214,10 @@ def normalize(raw, fallback):
     if not isinstance(base_preset, str) or not base_preset.strip():
         base_preset = "tahoe"
     preset = src.get("preset") or fallback.get("preset") or base_preset
-    if preset not in ("tahoe", "ios", "snappy", "custom"):
+    if not isinstance(preset, str) or preset not in ("tahoe", "ios", "snappy", "custom"):
         preset = "tahoe"
+    if base_preset not in ("tahoe", "ios", "snappy"):
+        base_preset = preset if preset in ("tahoe", "ios", "snappy") else "tahoe"
 
     def speed(value, fb):
         fb = fb if is_number(fb) else 500
@@ -240,7 +301,7 @@ def scratchpad_styles(style: str):
     return "slidevert", "slide bottom"
 
 
-def build_lua(state) -> str:
+def build_lua(state, owner_token=None) -> str:
     ws = state["workspace"]
     sp = state["scratchpad"]
     ws_in_units = speed_units(ws["speedMs"])
@@ -248,8 +309,10 @@ def build_lua(state) -> str:
     sp_out_units = speed_units(max(80, round(sp["speedMs"] * 0.8)))
     sp_base_style, sp_slide_style = scratchpad_styles(sp["style"])
 
-    lines = [
-        MANAGED_LUA_HEADER,
+    lines = [MANAGED_LUA_HEADER]
+    if owner_token:
+        lines.append(lua_owner_line(owner_token))
+    lines += [
         "-- Keep slide direction tied to workspace order; see context/workspace-direction.md.",
         "",
     ]
@@ -389,6 +452,16 @@ def cleanup() -> int:
     elif settings_status == "foreign":
         preserved.append(str(settings_path()))
 
+    owner_status, _ = inspect_owner()
+    if owner_status == "owned":
+        try:
+            owner_path().unlink()
+            removed.append(str(owner_path()))
+        except OSError:
+            preserved.append(str(owner_path()))
+    elif owner_status == "foreign":
+        preserved.append(str(owner_path()))
+
     try:
         config_dir().rmdir()
     except OSError:
@@ -400,6 +473,13 @@ def cleanup() -> int:
 def run(command: str) -> int:
     default_state = read_stdin_json()
     write_settings = False
+    owner_status, token = inspect_owner()
+    if owner_status == "foreign":
+        print(json.dumps({
+            "ok": False, "applied": False, "state": {},
+            "error": "refusing to replace unmanaged ownership record",
+        }))
+        return 1
 
     if command == "boot":
         settings_status, saved = inspect_settings()
@@ -440,16 +520,24 @@ def run(command: str) -> int:
         }))
         return 1
 
-    lua_text = build_lua(state)
+    if token is None:
+        token = secrets.token_hex(16)
+    lua_text = build_lua(state, token)
     # Apply the live rule before writing the toggle file. Writing that file
     # stirs a config watcher on this desktop and makes the next hyprctl eval
     # wait about 80 ms, so the live change would otherwise land after the
     # persistence work. The files are written immediately afterwards.
     applied, error = apply_lua(lua_text)
     try:
+        if owner_status != "owned":
+            atomic_write(
+                owner_path(),
+                json.dumps({"managedBy": PLUGIN_ID, "token": token}, indent=2) + "\n",
+            )
         if write_settings:
             settings_payload = dict(state)
             settings_payload["managedBy"] = PLUGIN_ID
+            settings_payload["ownerToken"] = token
             atomic_write(settings_path(), json.dumps(settings_payload, indent=2) + "\n")
         atomic_write(lua_path(), lua_text)
     except Exception as exc:  # noqa: BLE001
