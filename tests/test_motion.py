@@ -463,6 +463,17 @@ class MotionSecurityTest(unittest.TestCase):
             "    if os.environ.get('FAKE_OMARCHY_LIST_FAIL') == '1':\n"
             "        sys.stderr.write('shell unavailable\\n')\n"
             "        sys.exit(1)\n"
+            "    if os.environ.get('FAKE_OMARCHY_LIST_EMPTY') == '1':\n"
+            "        sys.exit(0)\n"
+            "    if os.environ.get('FAKE_OMARCHY_LIST_MALFORMED') == '1':\n"
+            "        print('{}')\n"
+            "        sys.exit(0)\n"
+            "    if os.environ.get('FAKE_OMARCHY_LIST_BAD_ENTRIES') == '1':\n"
+            "        print('[\"x\"]')\n"
+            "        sys.exit(0)\n"
+            "    if os.environ.get('FAKE_OMARCHY_LIST_EMPTY_ARRAY') == '1':\n"
+            "        print('[]')\n"
+            "        sys.exit(0)\n"
             "    print('[{\"id\": \"ahsuunn.ios-motion\", \"enabled\": true}]')\n"
             "elif args[:2] == ['plugin', 'disable']:\n"
             "    if os.environ.get('FAKE_OMARCHY_DISABLE_FAIL') == '1':\n"
@@ -533,6 +544,38 @@ class MotionSecurityTest(unittest.TestCase):
         self.assertTrue(motion.settings_path().exists())
         self.assertTrue(motion.lua_path().exists())
         self.assertTrue(motion.owner_path().exists())
+
+    def test_uninstall_aborts_on_empty_or_malformed_plugin_list(self):
+        root, env = self.make_uninstall_sandbox()
+        cases = [
+            ("FAKE_OMARCHY_LIST_EMPTY", "Plugin list was empty"),
+            ("FAKE_OMARCHY_LIST_MALFORMED", "not a valid array of plugin entries"),
+            ("FAKE_OMARCHY_LIST_BAD_ENTRIES", "not a valid array of plugin entries"),
+        ]
+        for flag, message in cases:
+            case_env = dict(env)
+            case_env[flag] = "1"
+            result = subprocess.run(
+                ["bash", str(root / "uninstall.sh")], capture_output=True, text=True, env=case_env
+            )
+            self.assertNotEqual(result.returncode, 0, flag)
+            self.assertIn(message, result.stderr)
+            self.assertTrue(root.exists())
+            self.assertTrue(motion.settings_path().exists())
+            self.assertTrue(motion.lua_path().exists())
+            self.assertTrue(motion.owner_path().exists())
+
+    def test_uninstall_accepts_valid_empty_plugin_array(self):
+        root, env = self.make_uninstall_sandbox()
+        env["FAKE_OMARCHY_LIST_EMPTY_ARRAY"] = "1"
+        result = subprocess.run(
+            ["bash", str(root / "uninstall.sh")], capture_output=True, text=True, env=env
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(root.exists())
+        self.assertFalse(motion.settings_path().exists())
+        self.assertFalse(motion.lua_path().exists())
+        self.assertFalse(motion.owner_path().exists())
 
     def test_uninstall_aborts_when_disable_fails(self):
         root, env = self.make_uninstall_sandbox()

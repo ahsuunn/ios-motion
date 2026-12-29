@@ -17,8 +17,23 @@ if ! plugin_json="$(omarchy plugin list --json 2>/dev/null)"; then
   echo "Could not query plugin state; plugin was not removed." >&2
   exit 1
 fi
-if ! plugin_state="$(printf '%s' "$plugin_json" | jq -r --arg id "$ID" '
-  .[] | select(.id == $id) | .enabled
+if [[ -z "${plugin_json//[[:space:]]/}" ]]; then
+  echo "Plugin list was empty; plugin was not removed." >&2
+  exit 1
+fi
+if ! printf '%s' "$plugin_json" | jq -e '
+  type == "array" and
+  all(.[]; type == "object" and (.id | type) == "string" and (.enabled | type) == "boolean")
+' >/dev/null 2>&1; then
+  echo "Plugin list was not a valid array of plugin entries; plugin was not removed." >&2
+  exit 1
+fi
+if ! plugin_state="$(printf '%s' "$plugin_json" | jq -er --arg id "$ID" '
+  [.[] | select(.id == $id) | .enabled] as $states
+  | if ($states | length) == 0 then "absent"
+    elif ($states | length) == 1 then ($states[0] | tostring)
+    else "invalid"
+    end
 ' 2>/dev/null)"; then
   echo "Could not parse plugin state; plugin was not removed." >&2
   exit 1
@@ -30,7 +45,7 @@ case "$plugin_state" in
       exit 1
     fi
     ;;
-  false|"")
+  false|absent)
     # Not enabled, or not known to the shell: no active widget to stop.
     ;;
   *)
