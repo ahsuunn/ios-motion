@@ -287,6 +287,7 @@ Panel {
 
   onOpenedChanged: {
     if (opened) {
+      if (scroll) scroll.contentY = 0
       openPreviewTimer.restart()
     } else {
       openPreviewTimer.stop()
@@ -378,7 +379,8 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      implicitHeight: column.implicitHeight + 40
+      readonly property real viewportHeight: Math.min(column.implicitHeight, 780)
+      implicitHeight: viewportHeight + 40
       onCloseRequested: root.close()
       onTextKey: function(text, modifiers) {
         if (text === "r" || text === "R") root.setPreset("tahoe")
@@ -410,12 +412,23 @@ Panel {
         border.color: root.dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.06)
       }
 
-      Column {
-        id: column
+      Flickable {
+        id: scroll
         x: 18
         y: 16
         width: parent.width - 36
-        spacing: 12
+        height: keyCatcher.viewportHeight
+        contentWidth: width
+        contentHeight: column.implicitHeight
+        clip: true
+        interactive: contentHeight > height
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+
+      Column {
+        id: column
+        width: scroll.width
+        spacing: 8
 
         // ---- header --------------------------------------------------------
         Item {
@@ -479,7 +492,7 @@ Panel {
         // ---- live preview --------------------------------------------------
         Rectangle {
           width: parent.width
-          height: 188
+          height: 168
           radius: 20
           color: root.cardBg
 
@@ -553,9 +566,9 @@ Panel {
           Components.MotionPreview {
             id: previewItem
             x: 14
-            y: 48
+            y: 42
             width: parent.width - 28
-            height: 126
+            height: 104
             dark: root.dark
             mode: root.previewMode
             style: root.previewStyle
@@ -574,7 +587,7 @@ Panel {
 
           Item {
             width: parent.width
-            height: 16
+            height: 12
 
             Text {
               anchors.left: parent.left
@@ -605,15 +618,15 @@ Panel {
 
           Rectangle {
             width: parent.width
-            height: 84
+            height: 78
             radius: 18
             color: root.cardBg
 
             Components.IosSegmented {
               x: 12
-              y: 10
+              y: 7
               width: parent.width - 24
-              height: 34
+              height: 32
               options: root.presetOptionsList
               value: root.presetId === "custom" ? "" : root.presetId
               trackColor: root.trackColor
@@ -625,7 +638,7 @@ Panel {
 
             Text {
               x: 16
-              y: 52
+              y: 43
               width: parent.width - 32
               elide: Text.ElideRight
               textFormat: Text.PlainText
@@ -644,7 +657,7 @@ Panel {
 
           Item {
             width: parent.width
-            height: 16
+            height: 12
             Text {
               anchors.left: parent.left
               anchors.leftMargin: 14
@@ -671,7 +684,7 @@ Panel {
 
               Item {
                 width: parent.width
-                height: 40
+                height: 36
                 Text {
                   anchors.left: parent.left
                   anchors.leftMargin: 16
@@ -697,7 +710,7 @@ Panel {
               Components.IosSlider {
                 x: 10
                 width: parent.width - 20
-                height: 30
+                height: 28
                 minimum: 120
                 maximum: 1200
                 step: 10
@@ -709,7 +722,7 @@ Panel {
                 onReleased: function(value) { root.setSpeed("workspace", value, false) }
               }
 
-              Item { width: parent.width; height: 6 }
+              Item { width: parent.width; height: 2 }
 
               Rectangle {
                 x: 16
@@ -720,7 +733,7 @@ Panel {
 
               Item {
                 width: parent.width
-                height: 52
+                height: 44
                 Text {
                   anchors.left: parent.left
                   anchors.leftMargin: 16
@@ -758,7 +771,7 @@ Panel {
 
           Item {
             width: parent.width
-            height: 16
+            height: 12
             Text {
               anchors.left: parent.left
               anchors.leftMargin: 14
@@ -785,7 +798,7 @@ Panel {
 
               Item {
                 width: parent.width
-                height: 40
+                height: 36
                 Text {
                   anchors.left: parent.left
                   anchors.leftMargin: 16
@@ -811,7 +824,7 @@ Panel {
               Components.IosSlider {
                 x: 10
                 width: parent.width - 20
-                height: 30
+                height: 28
                 minimum: 120
                 maximum: 1200
                 step: 10
@@ -823,7 +836,7 @@ Panel {
                 onReleased: function(value) { root.setSpeed("scratchpad", value, false) }
               }
 
-              Item { width: parent.width; height: 6 }
+              Item { width: parent.width; height: 2 }
 
               Rectangle {
                 x: 16
@@ -834,7 +847,7 @@ Panel {
 
               Item {
                 width: parent.width
-                height: 52
+                height: 44
                 Text {
                   anchors.left: parent.left
                   anchors.leftMargin: 16
@@ -871,7 +884,7 @@ Panel {
 
               Item {
                 width: parent.width
-                height: 58
+                height: 46
 
                 Column {
                   anchors.left: parent.left
@@ -937,6 +950,18 @@ Panel {
             }
           }
         }
+      }
+      }
+
+      Rectangle {
+        visible: scroll.contentHeight > scroll.height
+        width: 3
+        radius: 1.5
+        color: root.subColor
+        opacity: 0.35
+        x: parent.width - 7
+        height: Math.max(28, scroll.height * scroll.height / Math.max(1, scroll.contentHeight))
+        y: scroll.y + (scroll.height - height) * (scroll.contentY / Math.max(1, scroll.contentHeight - scroll.height))
       }
     }
   }

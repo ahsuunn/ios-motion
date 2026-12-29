@@ -38,7 +38,7 @@ Item {
   property bool animIsIn: true
 
   clip: true
-  implicitHeight: 126
+  implicitHeight: 104
 
   Rectangle {
     anchors.fill: parent
@@ -122,19 +122,19 @@ Item {
         color: root.accent
       }
       Rectangle {
-        x: 14; y: 42; width: parent.width - 28; height: 26; radius: 8
+        x: 14; y: 36; width: parent.width - 28; height: 22; radius: 8
         color: root.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.04)
       }
       Rectangle {
-        x: 22; y: 51; width: parent.width * 0.34; height: 6; radius: 3
+        x: 22; y: 46; width: parent.width * 0.34; height: 5; radius: 3
         color: root.dark ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(0, 0, 0, 0.16)
       }
       Rectangle {
-        x: 14; y: 74; width: parent.width - 28; height: 24; radius: 8
+        x: 14; y: 62; width: parent.width - 28; height: 16; radius: 8
         color: root.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.04)
       }
       Rectangle {
-        x: 22; y: 83; width: parent.width * 0.46; height: 6; radius: 3
+        x: 22; y: 69; width: parent.width * 0.46; height: 5; radius: 3
         color: root.dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.11)
       }
     }
