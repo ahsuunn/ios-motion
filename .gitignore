@@ -1,0 +1,4 @@
+.test-config/
+.test-state/
+__pycache__/
+*.pyc
