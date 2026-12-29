@@ -11,7 +11,8 @@ An Omarchy shell plugin that tunes Hyprland's **workspace switch** and **scratch
   - **Tahoe** (default): the macOS Undercover curves. Workspace slide `0.25, 1.0, 0.5, 1.0` at `0.50 s`; scratchpad `slide bottom` at `0.32 s` in / `0.26 s` out with `0.10, 0.90, 0.20, 1.0` on open and `0.25, 1.0, 0.5, 1.0` on close. This is Undercover's curves and style with the scratchpad speed shortened from its `0.50 s` because `0.50 s` was slower than the desktop's previous `0.30 s` special workspace animation; see [`context/animation-timing.md`](context/animation-timing.md). Set the Speed slider to `0.50 s` for the exact Undercover timing.
   - **iOS**: springy sheet. Workspace slide `0.22, 1.0, 0.36, 1.0` at `0.42 s`; scratchpad at `0.48 s` with a `2.6%` overshoot on open.
   - **Snappy**: short and direct. Workspace `0.24 s`; scratchpad `0.26 s`, no spring.
-- **Per animation controls**: speed (`0.12 s` to `1.20 s`), style (workspace: Slide / Fade / Slide + Fade; scratchpad: From bottom / From top / Fade), and the scratchpad spring toggle. Closing speed is 80% of opening speed.
+- **Per animation controls**: speed (`0.12 s` to `1.20 s`), style (workspace: Slide / Fade / Slide + Fade; scratchpad: From bottom / From top / Fade), and spring switches for both. The workspace switch has an optional **native Hyprland spring** (`type = "spring"`) with a **Bounce** slider (0-40%); presets carry Tahoe 8%, iOS 15%, Snappy 2%. Undercover's own workspace switch uses `macEase`, not a spring, so this is off by default to keep Tahoe faithful. The scratchpad spring stays on for Tahoe. Closing speed is 80% of opening speed in both bezier and spring modes. See [`context/workspace-spring.md`](context/workspace-spring.md).
+- **Wraparound toggle**: the panel exposes Hyprland's `workspace_wraparound`, off by default so workspace 2 enters from the right and the desktop slides left; see [`context/workspace-direction.md`](context/workspace-direction.md).
 - **Applies immediately** through `hyprctl eval` and **persists** in Omarchy's Hyprland toggle directory, so it survives `hyprctl reload` and the next login.
 - **Follows the theme**: dark and light iOS palettes are chosen from the current Omarchy theme background.
 - **Keyboard shortcuts** for everything the mouse can do.
@@ -31,7 +32,7 @@ omarchy plugin add <git-url> --enable --yes
 omarchy bar put ahsuunn.ios-motion --section left --after rob.scratchpad
 ```
 
-Requirements: Omarchy 4.5+ with the Lua Hyprland config (`hl.animation` / `hl.curve`), Quickshell shell plugins, and `python3`.
+Requirements: Omarchy 4.5+ with the Lua Hyprland config (`hl.animation` / `hl.curve`), Quickshell shell plugins, `python3`, and Hyprland 0.56+ for the optional native workspace spring.
 
 ## Usage
 
@@ -50,20 +51,22 @@ Inside the panel:
 | `W` / `S` | Preview workspace switch / scratchpad |
 | `P` | Replay the preview |
 | `T` | Cycle the style of the previewed animation |
-| `B` | Toggle scratchpad spring |
+| `B` | Toggle spring for the previewed animation |
 | `[` / `]` | Speed -/+ 50 ms for the previewed animation |
 | `Esc` | Close |
 
-Changing any control switches the preset label to **Custom** and remembers which preset it was tuned from; **Reset** returns to Tahoe.
+Changing a motion control switches the preset label to **Custom** and remembers which preset it was tuned from; **Reset** returns to Tahoe and turns Wraparound off. The sheet scrolls with the mouse wheel or a drag when the Spring, Bounce and Wraparound rows make it taller than the screen.
 
 ## How it works
 
 - Settings live in `~/.config/omarchy-ios-motion/settings.json`.
 - The plugin writes the Hyprland rules to `~/.local/state/omarchy/toggles/hypr/ios-motion.lua`. Omarchy's `require("default.hypr.toggles")` loads every `.lua` in that directory after the user's `looknfeel.lua`, so these rules win over Omarchy defaults and reload with the config. When omarchy-undercover is disguised, its own `undercover.lua` loads later alphabetically and takes over until you return to Omarchy.
 - Each change is also sent to the running compositor with `hyprctl eval`, so no reload is needed and there is no flicker.
-- `scripts/motion.py` validates the input, writes both files atomically with `0600` permissions, and reports whether the live apply succeeded. If Hyprland is unreachable the setting is still saved and the footer says it applies on the next reload.
+- `scripts/motion.py` validates the input, writes both files atomically with `0600` permissions, and reports whether the live apply succeeded. It runs as `python3 -S` and calls `hyprctl eval` before writing the toggle file, because writing that file makes the next eval wait about 80 ms on this desktop; see [`context/python-helper-performance.md`](context/python-helper-performance.md). If Hyprland is unreachable the setting is still saved and the footer says it applies on the next reload.
 - Speed in Lua is Hyprland's tenths of a second (`500 ms` becomes `speed = 5`). Scratchpad `From bottom` writes `slide bottom` for the in/out leaves and `slidevert` for the base leaf, matching how Undercover drives the sheet; `From top` uses `slide top`.
 - Styles for the workspace switch are `slide`, `fade`, and `slidefade`.
+- With **Spring switching** on, the workspace leaves use native `type = "spring"` curves with `mass = 1` and stiffness/damping derived from the Speed slider and the Bounce slider (damping ratio = 1 - bounce/100); a second spring curve at 80% of the open duration drives the close. The preview simulates the same closed-form spring; see [`context/workspace-spring.md`](context/workspace-spring.md).
+- Hyprland's `workspace_wraparound` is written from the panel toggle, default `false`, so the higher-numbered workspace enters from the right and the screen slides left, including when only two workspaces exist; see [`context/workspace-direction.md`](context/workspace-direction.md).
 
 ## Files
 
