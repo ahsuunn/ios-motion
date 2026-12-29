@@ -4,33 +4,58 @@ set -euo pipefail
 ID="ahsuunn.ios-motion"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+if ! command -v omarchy >/dev/null 2>&1 || \
+  ! command -v jq >/dev/null 2>&1 || \
+  ! command -v pgrep >/dev/null 2>&1; then
+  echo "Cannot verify plugin and helper state: omarchy, jq and pgrep are required; plugin was not removed." >&2
+  exit 1
+fi
+
 # Stop the active widget first so no pending save can recreate files after
 # cleanup. Disabling does not remove the checkout or its cleanup helper.
-if command -v omarchy >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-  if omarchy plugin list --json 2>/dev/null | jq -e --arg id "$ID" '
-    .[] | select(.id == $id and .enabled == true)
-  ' >/dev/null 2>&1; then
+if ! plugin_json="$(omarchy plugin list --json 2>/dev/null)"; then
+  echo "Could not query plugin state; plugin was not removed." >&2
+  exit 1
+fi
+if ! plugin_state="$(printf '%s' "$plugin_json" | jq -r --arg id "$ID" '
+  .[] | select(.id == $id) | .enabled
+' 2>/dev/null)"; then
+  echo "Could not parse plugin state; plugin was not removed." >&2
+  exit 1
+fi
+case "$plugin_state" in
+  true)
     if ! omarchy plugin disable "$ID" >/dev/null 2>&1; then
       echo "Could not disable $ID; aborting before cleanup." >&2
       exit 1
     fi
-  fi
-fi
+    ;;
+  false|"")
+    # Not enabled, or not known to the shell: no active widget to stop.
+    ;;
+  *)
+    echo "Unexpected plugin state for $ID; plugin was not removed." >&2
+    exit 1
+    ;;
+esac
 
 # Let any helper started before disabling finish (or hit the panel deadline).
+# pgrep returns 0 on a match, 1 when nothing matches, and 2 or 3 on an error;
+# only exit 1 proves there is no in-flight helper.
 helper_done=0
-if command -v pgrep >/dev/null 2>&1; then
-  for _ in $(seq 1 12); do
-    if ! pgrep -f -- '/ahsuunn\.ios-motion/scripts/motion\.py (boot|save)$' >/dev/null 2>&1; then
-      helper_done=1
-      break
-    fi
-    sleep 0.5
-  done
-else
-  sleep 1
-  helper_done=1
-fi
+for _ in $(seq 1 12); do
+  pgrc=0
+  pgrep -f -- '/ahsuunn\.ios-motion/scripts/motion\.py (boot|save)$' >/dev/null 2>&1 || pgrc=$?
+  if [[ "$pgrc" -eq 1 ]]; then
+    helper_done=1
+    break
+  fi
+  if [[ "$pgrc" -ne 0 ]]; then
+    echo "Could not check for running motion helpers; plugin was disabled but not removed." >&2
+    exit 1
+  fi
+  sleep 0.5
+done
 if [[ "$helper_done" -ne 1 ]]; then
   echo "A motion helper is still running; plugin was disabled but not removed." >&2
   exit 1

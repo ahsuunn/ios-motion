@@ -460,8 +460,13 @@ class MotionSecurityTest(unittest.TestCase):
             "owner = os.path.join(os.environ.get('XDG_CONFIG_HOME', ''), 'omarchy-ios-motion', 'owner.json')\n"
             "log = os.environ.get('FAKE_OMARCHY_LOG')\n"
             "if args[:2] == ['plugin', 'list']:\n"
+            "    if os.environ.get('FAKE_OMARCHY_LIST_FAIL') == '1':\n"
+            "        sys.stderr.write('shell unavailable\\n')\n"
+            "        sys.exit(1)\n"
             "    print('[{\"id\": \"ahsuunn.ios-motion\", \"enabled\": true}]')\n"
             "elif args[:2] == ['plugin', 'disable']:\n"
+            "    if os.environ.get('FAKE_OMARCHY_DISABLE_FAIL') == '1':\n"
+            "        sys.exit(1)\n"
             "    if log:\n"
             "        with open(log, 'a') as f:\n"
             "            f.write('disable settings=%s lua=%s owner=%s\\n' % (os.path.exists(cfg), os.path.exists(lua), os.path.exists(owner)))\n"
@@ -515,6 +520,48 @@ class MotionSecurityTest(unittest.TestCase):
         self.assertTrue(motion.lua_path().exists())
         self.assertTrue(motion.owner_path().exists())
         self.assertIn("plugin was disabled but not removed", result.stderr)
+
+    def test_uninstall_aborts_when_plugin_query_fails(self):
+        root, env = self.make_uninstall_sandbox()
+        env["FAKE_OMARCHY_LIST_FAIL"] = "1"
+        result = subprocess.run(
+            ["bash", str(root / "uninstall.sh")], capture_output=True, text=True, env=env
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not query plugin state", result.stderr)
+        self.assertTrue(root.exists())
+        self.assertTrue(motion.settings_path().exists())
+        self.assertTrue(motion.lua_path().exists())
+        self.assertTrue(motion.owner_path().exists())
+
+    def test_uninstall_aborts_when_disable_fails(self):
+        root, env = self.make_uninstall_sandbox()
+        env["FAKE_OMARCHY_DISABLE_FAIL"] = "1"
+        result = subprocess.run(
+            ["bash", str(root / "uninstall.sh")], capture_output=True, text=True, env=env
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not disable", result.stderr)
+        self.assertTrue(root.exists())
+        self.assertTrue(motion.settings_path().exists())
+        self.assertTrue(motion.lua_path().exists())
+        self.assertTrue(motion.owner_path().exists())
+
+    def test_uninstall_aborts_when_helper_check_errors(self):
+        root, env = self.make_uninstall_sandbox()
+        fakebin = Path(env["PATH"].split(os.pathsep)[0])
+        pgrep = fakebin / "pgrep"
+        pgrep.write_text("#!/usr/bin/env bash\nexit 2\n", encoding="utf-8")
+        pgrep.chmod(0o755)
+        result = subprocess.run(
+            ["bash", str(root / "uninstall.sh")], capture_output=True, text=True, env=env
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not check for running motion helpers", result.stderr)
+        self.assertTrue(root.exists())
+        self.assertTrue(motion.settings_path().exists())
+        self.assertTrue(motion.lua_path().exists())
+        self.assertTrue(motion.owner_path().exists())
 
     def test_install_script_refuses_unmanaged_directory(self):
         dest = Path(os.environ["XDG_CONFIG_HOME"]) / "omarchy" / "plugins" / "ahsuunn.ios-motion"
