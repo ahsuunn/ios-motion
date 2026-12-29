@@ -109,6 +109,15 @@ def normalize(raw, fallback):
     sp_spring = sp.get("spring")
     if not isinstance(sp_spring, bool):
         sp_spring = bool(fb_sp.get("spring", True))
+    ws_spring = ws.get("spring")
+    if not isinstance(ws_spring, bool):
+        ws_spring = bool(fb_ws.get("spring", False))
+    ws_bounce = ws.get("springBounce")
+    if not is_number(ws_bounce):
+        ws_bounce = fb_ws.get("springBounce", 8)
+    if not is_number(ws_bounce):
+        ws_bounce = 8
+    ws_bounce = int(round(clamp(float(ws_bounce), 0.0, 40.0)))
     wraparound = src.get("wraparound")
     if not isinstance(wraparound, bool):
         wraparound = bool(fallback.get("wraparound", False))
@@ -126,6 +135,8 @@ def normalize(raw, fallback):
         "workspace": {
             "speedMs": ws_speed,
             "style": ws_style,
+            "spring": ws_spring,
+            "springBounce": ws_bounce,
             "inCurve": ws_in,
             "outCurve": ws_out,
         },
@@ -172,7 +183,11 @@ def build_lua(state) -> str:
     sp_out_units = speed_units(max(80, round(sp["speedMs"] * 0.8)))
     sp_base_style, sp_slide_style = scratchpad_styles(sp["style"])
 
-    lines = ["-- Managed by the Omarchy plugin ahsuunn.ios-motion. Do not edit by hand.", ""]
+    lines = [
+        "-- Managed by the Omarchy plugin ahsuunn.ios-motion. Do not edit by hand.",
+        "-- Keep slide direction tied to workspace order; see context/workspace-direction.md.",
+        "",
+    ]
 
     # Hyprland flips the slide direction at the lowest/highest workspace pair
     # when workspace_wraparound is on. With only two workspaces every switch is
@@ -188,19 +203,50 @@ def build_lua(state) -> str:
     lines.append(curve_line("iosmWkOut", ws["outCurve"]))
     lines.append(curve_line("iosmSpIn", sp["inCurve"]))
     lines.append(curve_line("iosmSpOut", sp["outCurve"]))
+
+    ws_spring = bool(ws.get("spring", False))
+    if ws_spring:
+        # Native Hyprland spring curves. Duration is scale-normalised through
+        # stiffness; bounce is the damping ratio complement (bounce 8 ->
+        # damping ratio 0.92), matching the SwiftUI-style duration/bounce
+        # mapping. The close curve uses 80% of the open duration, preserving
+        # Undercover's faster exit.
+        bounce = clamp(float(ws.get("springBounce", 8)), 0.0, 40.0) / 100.0
+        for name, ms in (
+            ("iosmWkSpring", ws["speedMs"]),
+            ("iosmWkSpringOut", max(80, round(ws["speedMs"] * 0.8))),
+        ):
+            duration = max(0.05, ms / 1000.0)
+            stiffness = (2.0 * math.pi / duration) ** 2
+            damping = 4.0 * math.pi * (1.0 - bounce) / duration
+            lines.append(
+                f'hl.curve("{name}", {{ type = "spring", mass = 1, stiffness = {fmt(stiffness)}, '
+                f'damping = {fmt(damping)} }})'
+            )
     lines.append("")
 
+    ws_in_timing = (
+        f'spring = "iosmWkSpring"'
+        if ws_spring
+        else f'bezier = "iosmWkIn"'
+    )
+    ws_out_timing = (
+        f'spring = "iosmWkSpringOut"'
+        if ws_spring
+        else f'bezier = "iosmWkOut"'
+    )
+    ws_out_units_use = ws_out_units
     lines.append(
         f'hl.animation({{ leaf = "workspaces", enabled = true, speed = {ws_in_units}, '
-        f'bezier = "iosmWkIn", style = "{ws["style"]}" }})'
+        f'{ws_in_timing}, style = "{ws["style"]}" }})'
     )
     lines.append(
         f'hl.animation({{ leaf = "workspacesIn", enabled = true, speed = {ws_in_units}, '
-        f'bezier = "iosmWkIn", style = "{ws["style"]}" }})'
+        f'{ws_in_timing}, style = "{ws["style"]}" }})'
     )
     lines.append(
-        f'hl.animation({{ leaf = "workspacesOut", enabled = true, speed = {ws_out_units}, '
-        f'bezier = "iosmWkOut", style = "{ws["style"]}" }})'
+        f'hl.animation({{ leaf = "workspacesOut", enabled = true, speed = {ws_out_units_use}, '
+        f'{ws_out_timing}, style = "{ws["style"]}" }})'
     )
     lines.append("")
 

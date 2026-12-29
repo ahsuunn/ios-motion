@@ -85,6 +85,8 @@ Panel {
   readonly property int previewOutSpeed: Model.outSpeedMs(root.previewSpeed)
   readonly property var previewInCurve: root.previewMode === "workspace" ? root.ws.inCurve : root.sp.inCurve
   readonly property var previewOutCurve: root.previewMode === "workspace" ? root.ws.outCurve : root.sp.outCurve
+  readonly property bool previewNativeSpring: root.previewMode === "workspace" && root.ws.spring === true
+  readonly property real previewSpringBounce: root.ws.springBounce
 
   // ---- helpers -------------------------------------------------------------
   function copy(obj) {
@@ -177,6 +179,33 @@ Panel {
     root.replayPreview()
   }
 
+  function setWorkspaceSpring(value) {
+    if (root.ws.spring === value) return
+    var nextWs = root.copy(root.ws)
+    nextWs.spring = value
+    root.ws = nextWs
+    root.previewMode = "workspace"
+    root.markCustom()
+    root.requestApply(0)
+    root.replayPreview()
+  }
+
+  function setBounce(value, live) {
+    var next = Math.max(0, Math.min(40, Math.round(value)))
+    if (root.ws.springBounce === next) return
+    var nextWs = root.copy(root.ws)
+    nextWs.springBounce = next
+    root.ws = nextWs
+    root.markCustom()
+    if (live) {
+      previewDebounce.restart()
+      root.requestApply(110)
+    } else {
+      root.requestApply(0)
+      root.replayPreview()
+    }
+  }
+
   function setWraparound(value) {
     if (root.wraparound === value) return
     root.wraparound = value
@@ -209,6 +238,8 @@ Panel {
       workspace: {
         speedMs: root.ws.speedMs,
         style: root.ws.style,
+        spring: root.ws.spring,
+        springBounce: root.ws.springBounce,
         inCurve: root.ws.inCurve,
         outCurve: root.ws.outCurve
       },
@@ -401,7 +432,10 @@ Panel {
         else if (text === "s" || text === "S") root.setPreviewMode("scratchpad")
         else if (text === "p" || text === "P") root.replayPreview()
         else if (text === "t" || text === "T") root.cycleStyle()
-        else if (text === "b" || text === "B") root.setSpring(!root.sp.spring)
+        else if (text === "b" || text === "B") {
+          if (root.previewMode === "workspace") root.setWorkspaceSpring(!root.ws.spring)
+          else root.setSpring(!root.sp.spring)
+        }
         else if (text === "[" || text === "-") root.nudgeSpeed(-50)
         else if (text === "]" || text === "=") root.nudgeSpeed(50)
       }
@@ -586,6 +620,8 @@ Panel {
             outMs: root.previewOutSpeed
             inCurve: root.previewInCurve
             outCurve: root.previewOutCurve
+            nativeSpring: root.previewNativeSpring
+            springBounce: root.previewSpringBounce
             accent: root.accent
           }
         }
@@ -768,6 +804,98 @@ Panel {
                   mutedTextColor: root.subColor
                   fontSize: 12
                   onSelected: function(value) { root.setStyle("workspace", value) }
+                }
+              }
+
+              Rectangle {
+                x: 16
+                width: parent.width - 32
+                height: 1
+                color: root.sepColor
+              }
+
+              Item {
+                width: parent.width
+                height: 46
+
+                Column {
+                  anchors.left: parent.left
+                  anchors.leftMargin: 16
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: 2
+
+                  Text {
+                    textFormat: Text.PlainText
+                    text: strings.t("workspaceSpring")
+                    color: root.textColor
+                    font.family: root.fontFamily
+                    font.pixelSize: 15
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    text: strings.t("workspaceSpringHint")
+                    color: root.subColor
+                    font.family: root.fontFamily
+                    font.pixelSize: 11
+                  }
+                }
+
+                Components.IosSwitch {
+                  anchors.right: parent.right
+                  anchors.rightMargin: 16
+                  anchors.verticalCenter: parent.verticalCenter
+                  checked: root.ws.spring
+                  onColor: root.green
+                  offColor: root.fillColor
+                  onToggled: root.setWorkspaceSpring(!root.ws.spring)
+                }
+              }
+
+              Item {
+                visible: root.ws.spring
+                width: parent.width
+                height: visible ? 52 : 0
+
+                Item {
+                  width: parent.width
+                  height: 24
+
+                  Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: strings.t("bounce")
+                    color: root.textColor
+                    font.family: root.fontFamily
+                    font.pixelSize: 14
+                  }
+                  Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: root.ws.springBounce + "%"
+                    color: root.subColor
+                    font.family: root.fontFamily
+                    font.pixelSize: 14
+                  }
+                }
+
+                Components.IosSlider {
+                  x: 10
+                  y: 24
+                  width: parent.width - 20
+                  height: 28
+                  minimum: 0
+                  maximum: 40
+                  step: 1
+                  value: root.ws.springBounce
+                  accent: root.accent
+                  trackColor: root.trackColor
+                  knobColor: "#FFFFFF"
+                  onMoved: function(value) { root.setBounce(value, true) }
+                  onReleased: function(value) { root.setBounce(value, false) }
                 }
               }
 

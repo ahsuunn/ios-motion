@@ -2,8 +2,9 @@ import QtQuick
 import "../Model.js" as Model
 
 // Miniature preview of the two Hyprland animations the panel controls.
-// It samples the same cubic bezier and durations that are written to Lua,
-// including y values above 1 so spring overshoot shows up here too.
+// It samples the same cubic bezier, native spring and durations that are
+// written to Lua, including y values above 1 so spring overshoot shows up
+// here too.
 Item {
   id: root
 
@@ -14,6 +15,8 @@ Item {
   property int outMs: 400
   property var inCurve: [0.25, 1.0, 0.5, 1.0]
   property var outCurve: [0.25, 1.0, 0.5, 1.0]
+  property bool nativeSpring: false
+  property real springBounce: 15
   property color accent: "#0A84FF"
   property real progress: 0
 
@@ -126,7 +129,7 @@ Item {
         color: root.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.04)
       }
       Rectangle {
-        x: 22; y: 46; width: parent.width * 0.34; height: 5; radius: 3
+        x: 22; y: 46; width: parent.width * 0.34; height: 5; radius: 2.5
         color: root.dark ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(0, 0, 0, 0.16)
       }
       Rectangle {
@@ -134,7 +137,7 @@ Item {
         color: root.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.04)
       }
       Rectangle {
-        x: 22; y: 69; width: parent.width * 0.46; height: 5; radius: 3
+        x: 22; y: 69; width: parent.width * 0.46; height: 5; radius: 2.5
         color: root.dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.11)
       }
     }
@@ -147,10 +150,16 @@ Item {
     running: root.animRunning
     onTriggered: {
       var elapsed = Date.now() - root.animStartMs
-      var x = Math.min(1, elapsed / Math.max(1, root.animDuration))
-      var eased = Model.bezierValue(root.animCurve, x)
+      var eased = 0
+      if (root.nativeSpring) {
+        var springMs = root.animIsIn ? root.speedMs : root.outMs
+        eased = Model.springProgressAt(springMs, root.springBounce, elapsed)
+      } else {
+        var x = Math.min(1, elapsed / Math.max(1, root.animDuration))
+        eased = Model.bezierValue(root.animCurve, x)
+      }
       root.progress = root.animFrom + (root.animTo - root.animFrom) * eased
-      if (x >= 1) {
+      if (elapsed >= root.animDuration) {
         root.animRunning = false
         root.progress = root.animTo
         if (root.animIsIn) holdTimer.restart()
@@ -167,7 +176,8 @@ Item {
   function beginIn() {
     root.animFrom = 0
     root.animTo = 1
-    root.animDuration = root.speedMs
+    if (root.nativeSpring) root.animDuration = Model.springSettleMs(root.speedMs, root.springBounce)
+    else root.animDuration = root.speedMs
     root.animCurve = root.inCurve
     root.animStartMs = Date.now()
     root.animIsIn = true
@@ -177,7 +187,8 @@ Item {
   function beginOut() {
     root.animFrom = 1
     root.animTo = 0
-    root.animDuration = root.outMs
+    if (root.nativeSpring) root.animDuration = Model.springSettleMs(root.outMs, root.springBounce)
+    else root.animDuration = root.outMs
     root.animCurve = root.outCurve
     root.animStartMs = Date.now()
     root.animIsIn = false

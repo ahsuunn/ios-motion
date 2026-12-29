@@ -11,6 +11,14 @@
 // out so the macSpring curve keeps its fast start without the long settling
 // tail. Set the Speed slider to 0.50 s to get the exact Undercover timing; the
 // reasoning is recorded in context/animation-timing.md.
+// Workspace switches use Undercover's macEase bezier by default. Undercover
+// does not put a spring on the workspace switch itself; that belongs to the
+// other leaves (specialWorkspaceIn, windowsIn, layersIn). The panel therefore
+// adds an optional native Hyprland spring curve (type = "spring") for the
+// workspace switch. Its stiffness and damping come from the Speed slider and
+// a preset bounce (damping ratio = 1 - bounce / 100), following the same
+// duration/bounce mapping used by Hyprland spring curves elsewhere.
+//
 // iOS is the springy sheet variant: a cubic bezier whose control point y is
 // above 1 gives about 2.6% overshoot on open, then eases back to rest.
 
@@ -18,7 +26,13 @@ var PRESETS = {
   tahoe: {
     label: "presetTahoe",
     hint: "presetTahoeHint",
-    workspace: { speedMs: 500, style: "slide", smooth: [0.25, 1.0, 0.5, 1.0] },
+    workspace: {
+      speedMs: 500,
+      style: "slide",
+      spring: false,
+      springBounce: 8,
+      smooth: [0.25, 1.0, 0.5, 1.0]
+    },
     scratchpad: {
       speedMs: 320,
       style: "bottom",
@@ -30,7 +44,13 @@ var PRESETS = {
   ios: {
     label: "presetIos",
     hint: "presetIosHint",
-    workspace: { speedMs: 420, style: "slide", smooth: [0.22, 1.0, 0.36, 1.0] },
+    workspace: {
+      speedMs: 420,
+      style: "slide",
+      spring: false,
+      springBounce: 15,
+      smooth: [0.22, 1.0, 0.36, 1.0]
+    },
     scratchpad: {
       speedMs: 480,
       style: "bottom",
@@ -42,7 +62,13 @@ var PRESETS = {
   snappy: {
     label: "presetSnappy",
     hint: "presetSnappyHint",
-    workspace: { speedMs: 240, style: "slide", smooth: [0.20, 0.90, 0.30, 1.0] },
+    workspace: {
+      speedMs: 240,
+      style: "slide",
+      spring: false,
+      springBounce: 2,
+      smooth: [0.20, 0.90, 0.30, 1.0]
+    },
     scratchpad: {
       speedMs: 260,
       style: "bottom",
@@ -85,6 +111,8 @@ function stateForPreset(presetId) {
     workspace: {
       speedMs: ws.speedMs,
       style: ws.style,
+      spring: ws.spring,
+      springBounce: ws.springBounce,
       inCurve: wsCurves.inCurve,
       outCurve: wsCurves.outCurve
     },
@@ -168,6 +196,9 @@ function normalizeState(raw) {
   var wsStyle = normalizeStyle(wsIn.style, WORKSPACE_STYLES, defaults.workspace.style)
   var spStyle = normalizeStyle(spIn.style, SCRATCHPAD_STYLES, defaults.scratchpad.style)
   var spSpring = typeof spIn.spring === "boolean" ? spIn.spring : defaults.scratchpad.spring
+  var wsSpring = typeof wsIn.spring === "boolean" ? wsIn.spring : defaults.workspace.spring
+  var wsBounce = numberOr(wsIn.springBounce, defaults.workspace.springBounce)
+  wsBounce = Math.round(clamp(wsBounce, 0, 40))
   var wsInCurve = normalizeCurve(wsIn.inCurve, defaults.workspace.inCurve)
   var wsOutCurve = normalizeCurve(wsIn.outCurve, wsInCurve)
   var spInCurve = normalizeCurve(spIn.inCurve, defaults.scratchpad.inCurve)
@@ -181,6 +212,8 @@ function normalizeState(raw) {
     workspace: {
       speedMs: wsSpeed,
       style: wsStyle,
+      spring: wsSpring,
+      springBounce: wsBounce,
       inCurve: wsInCurve,
       outCurve: wsOutCurve
     },
@@ -216,4 +249,37 @@ function bezierValue(curve, x) {
     else hi = mid
   }
   return bezierCoord(curve[1], curve[3], (lo + hi) / 2)
+}
+
+// Hyprland spring curve helpers. mass = 1, stiffness = (2*pi/duration)^2 and
+// damping = 4*pi*(1 - bounce/100)/duration, matching Hyprland's duration and
+// bounce convention (damping ratio = 1 - bounce/100).
+function springParams(speedMs, bounce) {
+  var d = Math.max(0.05, speedMs / 1000)
+  return {
+    stiffness: Math.pow(2 * Math.PI / d, 2),
+    damping: 4 * Math.PI * (1 - clamp(bounce, 0, 40) / 100) / d
+  }
+}
+
+function springProgressAt(speedMs, bounce, elapsedMs) {
+  var d = Math.max(0.05, speedMs / 1000)
+  var w0 = 2 * Math.PI / d
+  var z = 1 - clamp(bounce, 0, 40) / 100
+  var t = Math.max(0, elapsedMs) / 1000
+  if (z >= 0.9999) return 1 - Math.exp(-w0 * t) * (1 + w0 * t)
+  var wd = w0 * Math.sqrt(1 - z * z)
+  var decay = Math.exp(-z * w0 * t)
+  return 1 - decay * (Math.cos(wd * t) + (z / Math.sqrt(1 - z * z)) * Math.sin(wd * t))
+}
+
+// Time until the spring envelope is inside 0.2% of the target.
+function springSettleMs(speedMs, bounce) {
+  var d = Math.max(0.05, speedMs / 1000)
+  var w0 = 2 * Math.PI / d
+  var z = 1 - clamp(bounce, 0, 40) / 100
+  if (z >= 0.9999) return Math.round(Math.min(4000, Math.max(speedMs, d * 1000 * 1.2)))
+  var amp = Math.sqrt(1 + Math.pow(z / Math.sqrt(1 - z * z), 2))
+  var settle = Math.log(amp / 0.002) / (z * w0) * 1000
+  return Math.round(clamp(settle, speedMs, 4000))
 }
