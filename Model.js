@@ -2,9 +2,12 @@
 
 // Presets carry the feel; the panel only edits speed, style and spring.
 // Tahoe mirrors the macOS curves from omarchy-undercover's mac-mode.lua:
-//   workspaces  slide,   macEase   (0.25, 1.0, 0.5, 1.0), 500ms in / 400ms out
+//   workspaces  slide,   macEase   (0.25, 1.0, 0.5, 1.0), 500ms matched In/Out
 //   scratchpad  slide bottom from the bottom, macSpring in (0.10, 0.90, 0.20, 1.0)
 //               and macEase out.
+// The workspace leaves share one speed and curve so Hyprland's leaving and
+// entering workspaces stay adjacent during the slide (Undercover's 5 -> 4
+// ratio leaves a wallpaper gap between them).
 // The scratchpad speed is the one deliberate deviation: Undercover uses 500ms
 // in / 400ms out, which is slower than the 300ms / 200ms special workspace
 // animation Omarchy shipped in qconsole.lua. This preset uses 320ms in / 256ms

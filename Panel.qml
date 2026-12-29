@@ -82,9 +82,11 @@ Panel {
   }
   readonly property string previewStyle: root.previewMode === "workspace" ? root.ws.style : root.sp.style
   readonly property int previewSpeed: root.previewMode === "workspace" ? root.ws.speedMs : root.sp.speedMs
-  readonly property int previewOutSpeed: Model.outSpeedMs(root.previewSpeed)
+  readonly property int previewOutSpeed: root.previewMode === "workspace"
+    ? root.previewSpeed
+    : Model.outSpeedMs(root.previewSpeed)
   readonly property var previewInCurve: root.previewMode === "workspace" ? root.ws.inCurve : root.sp.inCurve
-  readonly property var previewOutCurve: root.previewMode === "workspace" ? root.ws.outCurve : root.sp.outCurve
+  readonly property var previewOutCurve: root.previewMode === "workspace" ? root.ws.inCurve : root.sp.outCurve
   readonly property bool previewNativeSpring: root.previewMode === "workspace" && root.ws.spring === true
   readonly property real previewSpringBounce: root.ws.springBounce
 

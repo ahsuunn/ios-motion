@@ -25,10 +25,9 @@ The Workspace switch card has **Spring switching**. It is off by default for eve
 
 ```lua
 hl.curve("iosmWkSpring", { type = "spring", mass = 1, stiffness = 157.914, damping = 23.122 })
-hl.curve("iosmWkSpringOut", { type = "spring", mass = 1, stiffness = 246.74, damping = 28.903 })
 hl.animation({ leaf = "workspaces", enabled = true, speed = 5, spring = "iosmWkSpring", style = "slide" })
 hl.animation({ leaf = "workspacesIn", enabled = true, speed = 5, spring = "iosmWkSpring", style = "slide" })
-hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4, spring = "iosmWkSpringOut", style = "slide" })
+hl.animation({ leaf = "workspacesOut", enabled = true, speed = 5, spring = "iosmWkSpring", style = "slide" })
 ```
 
 - `type = "spring"` is Hyprland 0.56+ (the desktop runs 0.57.2); the Lua bindings accept `mass`, `stiffness` and `damping` (`src/config/lua/bindings/LuaBindingsConfigRules.cpp:342-394`).
@@ -45,14 +44,14 @@ damping ratio = 1 - bounce / 100
 - Tahoe at 0.50 s and 8%: stiffness 157.914, damping 23.122, damping ratio 0.92, overshoot about 0.07%.
 - iOS at 0.42 s and 15%: damping ratio 0.85, overshoot about 0.6%.
 - Snappy at 0.24 s and 2%: damping ratio 0.98, almost no overshoot.
-- The close leaf uses a second spring curve built from 80% of the open duration, preserving Undercover's faster exit (`workspacesOut` speed 4 for a 5 speed open). The bounce is the same for open and close. The 80% rule now applies in both bezier and spring modes.
+- All three workspace leaves use the same single spring curve and open speed. Hyprland animates In and Out separately, so any duration or curve difference between them exposes a gap between the old and new workspace mid-switch; see `context/workspace-gap.md`.
 - Native spring duration comes from stiffness/damping, so Hyprland ignores `speed` for the actual settling time (verified with a soft test spring: speed 1 still ran about 1.1 s).
 - Turning the switch off returns to the exact bezier rules.
 
-The preview panel simulates the same closed-form spring (`Model.springProgressAt` / `Model.springSettleMs`) when the option is on, using the same duration/bounce mapping and the 80% close duration.
+The preview panel simulates the same closed-form spring (`Model.springProgressAt` / `Model.springSettleMs`) when the option is on, using the same duration/bounce mapping for both workspace directions.
 
 ## Verification
 
-- `tests/test_motion.py` covers spring-on Lua output, both spring curves, all three workspace leaves, bounce clamping and the wraparound toggle.
-- Live toggle through the panel wrote the curves above; `hyprctl animations` reported `spring:iosmWkSpring` for `workspaces`/`workspacesIn` and `spring:iosmWkSpringOut` for `workspacesOut`.
+- `tests/test_motion.py` covers spring-on Lua output, the spring curve, all three workspace leaves sharing it, bounce clamping and the wraparound toggle.
+- Live toggle through the panel wrote the curve above; `hyprctl animations` reported `spring:iosmWkSpring` for `workspaces`, `workspacesIn` and `workspacesOut`.
 - Dragging the Bounce slider live changed `springBounce` (8 to 22) and the generated stiffness/damping; with spring off the Lua returns to `bezier = "iosmWkIn"`.

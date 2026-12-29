@@ -178,7 +178,6 @@ def build_lua(state) -> str:
     ws = state["workspace"]
     sp = state["scratchpad"]
     ws_in_units = speed_units(ws["speedMs"])
-    ws_out_units = speed_units(max(80, round(ws["speedMs"] * 0.8)))
     sp_in_units = speed_units(sp["speedMs"])
     sp_out_units = speed_units(max(80, round(sp["speedMs"] * 0.8)))
     sp_base_style, sp_slide_style = scratchpad_styles(sp["style"])
@@ -200,7 +199,6 @@ def build_lua(state) -> str:
     lines.append("")
 
     lines.append(curve_line("iosmWkIn", ws["inCurve"]))
-    lines.append(curve_line("iosmWkOut", ws["outCurve"]))
     lines.append(curve_line("iosmSpIn", sp["inCurve"]))
     lines.append(curve_line("iosmSpOut", sp["outCurve"]))
 
@@ -209,45 +207,32 @@ def build_lua(state) -> str:
         # Native Hyprland spring curves. Duration is scale-normalised through
         # stiffness; bounce is the damping ratio complement (bounce 8 ->
         # damping ratio 0.92), matching the SwiftUI-style duration/bounce
-        # mapping. The close curve uses 80% of the open duration, preserving
-        # Undercover's faster exit.
+        # mapping.
         bounce = clamp(float(ws.get("springBounce", 8)), 0.0, 40.0) / 100.0
-        for name, ms in (
-            ("iosmWkSpring", ws["speedMs"]),
-            ("iosmWkSpringOut", max(80, round(ws["speedMs"] * 0.8))),
-        ):
-            duration = max(0.05, ms / 1000.0)
-            stiffness = (2.0 * math.pi / duration) ** 2
-            damping = 4.0 * math.pi * (1.0 - bounce) / duration
-            lines.append(
-                f'hl.curve("{name}", {{ type = "spring", mass = 1, stiffness = {fmt(stiffness)}, '
-                f'damping = {fmt(damping)} }})'
-            )
+        duration = max(0.05, ws["speedMs"] / 1000.0)
+        stiffness = (2.0 * math.pi / duration) ** 2
+        damping = 4.0 * math.pi * (1.0 - bounce) / duration
+        lines.append(
+            f'hl.curve("iosmWkSpring", {{ type = "spring", mass = 1, stiffness = {fmt(stiffness)}, '
+            f'damping = {fmt(damping)} }})'
+        )
     lines.append("")
 
-    ws_in_timing = (
+    # All three workspace leaves share one speed, curve and style. Hyprland
+    # animates the leaving and entering workspaces on separate render offsets;
+    # if Out finishes sooner than In (or uses another curve), their edges drift
+    # apart and expose a vertical strip of wallpaper mid-switch. Keeping the
+    # pair in lockstep makes the slide seamless.
+    ws_timing = (
         f'spring = "iosmWkSpring"'
         if ws_spring
         else f'bezier = "iosmWkIn"'
     )
-    ws_out_timing = (
-        f'spring = "iosmWkSpringOut"'
-        if ws_spring
-        else f'bezier = "iosmWkOut"'
-    )
-    ws_out_units_use = ws_out_units
-    lines.append(
-        f'hl.animation({{ leaf = "workspaces", enabled = true, speed = {ws_in_units}, '
-        f'{ws_in_timing}, style = "{ws["style"]}" }})'
-    )
-    lines.append(
-        f'hl.animation({{ leaf = "workspacesIn", enabled = true, speed = {ws_in_units}, '
-        f'{ws_in_timing}, style = "{ws["style"]}" }})'
-    )
-    lines.append(
-        f'hl.animation({{ leaf = "workspacesOut", enabled = true, speed = {ws_out_units_use}, '
-        f'{ws_out_timing}, style = "{ws["style"]}" }})'
-    )
+    for leaf in ("workspaces", "workspacesIn", "workspacesOut"):
+        lines.append(
+            f'hl.animation({{ leaf = "{leaf}", enabled = true, speed = {ws_in_units}, '
+            f'{ws_timing}, style = "{ws["style"]}" }})'
+        )
     lines.append("")
 
     lines.append(

@@ -38,7 +38,7 @@ class MotionLuaTest(unittest.TestCase):
             lua,
         )
         self.assertIn(
-            'leaf = "workspacesOut", enabled = true, speed = 4, bezier = "iosmWkOut", style = "slide"',
+            'leaf = "workspacesOut", enabled = true, speed = 5, bezier = "iosmWkIn", style = "slide"',
             lua,
         )
         self.assertIn(
@@ -93,22 +93,17 @@ class MotionLuaTest(unittest.TestCase):
             'hl.curve("iosmWkSpring", { type = "spring", mass = 1, stiffness = 157.914, damping = 23.122 })',
             lua,
         )
-        self.assertIn(
-            'hl.curve("iosmWkSpringOut", { type = "spring", mass = 1, stiffness = 246.74, damping = 28.903 })',
-            lua,
-        )
-        for leaf, units in (("workspaces", "5"), ("workspacesIn", "5")):
+        for leaf in ("workspaces", "workspacesIn", "workspacesOut"):
             self.assertIn(
-                f'leaf = "{leaf}", enabled = true, speed = {units}, spring = "iosmWkSpring", style = "slide"',
+                f'leaf = "{leaf}", enabled = true, speed = 5, spring = "iosmWkSpring", style = "slide"',
                 lua,
             )
-        self.assertIn(
-            'leaf = "workspacesOut", enabled = true, speed = 4, spring = "iosmWkSpringOut", style = "slide"',
-            lua,
-        )
-        self.assertNotIn('leaf = "workspaces", enabled = true, speed = 5, bezier = "iosmWkIn"', lua)
-        self.assertNotIn('leaf = "workspacesIn", enabled = true, speed = 5, bezier = "iosmWkIn"', lua)
-        self.assertNotIn('leaf = "workspacesOut", enabled = true, speed = 4, bezier = "iosmWkOut"', lua)
+            self.assertNotIn(
+                f'leaf = "{leaf}", enabled = true, speed = 5, bezier = "iosmWkIn"',
+                lua,
+            )
+        self.assertNotIn("iosmWkSpringOut", lua)
+        self.assertNotIn("iosmWkOut", lua)
 
     def test_workspace_spring_bounce_clamps_and_defaults_off(self):
         default_state = motion.normalize(TAHOE, TAHOE)
