@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ahsuunn.ios-motion",
   "name": "iOS Motion",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "author": "ahsuunn",
   "description": "iOS-style controls for Hyprland workspace switch and scratchpad animations",
   "kinds": ["bar-widget"],
