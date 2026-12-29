@@ -454,7 +454,21 @@ class MotionSecurityTest(unittest.TestCase):
         omarchy.write_text(
             "#!/usr/bin/env python3\n"
             "import os, shutil, sys\n"
-            "if sys.argv[1:3] == ['plugin', 'remove']:\n"
+            "args = sys.argv[1:]\n"
+            "cfg = os.path.join(os.environ.get('XDG_CONFIG_HOME', ''), 'omarchy-ios-motion', 'settings.json')\n"
+            "lua = os.path.join(os.environ.get('XDG_STATE_HOME', ''), 'omarchy', 'toggles', 'hypr', 'ios-motion.lua')\n"
+            "owner = os.path.join(os.environ.get('XDG_CONFIG_HOME', ''), 'omarchy-ios-motion', 'owner.json')\n"
+            "log = os.environ.get('FAKE_OMARCHY_LOG')\n"
+            "if args[:2] == ['plugin', 'list']:\n"
+            "    print('[{\"id\": \"ahsuunn.ios-motion\", \"enabled\": true}]')\n"
+            "elif args[:2] == ['plugin', 'disable']:\n"
+            "    if log:\n"
+            "        with open(log, 'a') as f:\n"
+            "            f.write('disable settings=%s lua=%s owner=%s\\n' % (os.path.exists(cfg), os.path.exists(lua), os.path.exists(owner)))\n"
+            "elif args[:2] == ['plugin', 'remove']:\n"
+            "    if log:\n"
+            "        with open(log, 'a') as f:\n"
+            "            f.write('remove settings=%s lua=%s owner=%s\\n' % (os.path.exists(cfg), os.path.exists(lua), os.path.exists(owner)))\n"
             "    shutil.rmtree(os.environ.get('FAKE_PLUGIN_ROOT', ''), ignore_errors=True)\n",
             encoding="utf-8",
         )
@@ -469,6 +483,8 @@ class MotionSecurityTest(unittest.TestCase):
 
     def test_uninstall_cleans_before_removing_installed_checkout(self):
         root, env = self.make_uninstall_sandbox()
+        log = Path(self.tmp.name) / "omarchy.log"
+        env["FAKE_OMARCHY_LOG"] = str(log)
         result = subprocess.run(
             ["bash", str(root / "uninstall.sh")], capture_output=True, text=True, env=env
         )
@@ -478,6 +494,11 @@ class MotionSecurityTest(unittest.TestCase):
         self.assertFalse(motion.settings_path().exists())
         self.assertFalse(motion.owner_path().exists())
         self.assertFalse(motion.lua_path().exists())
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("disable settings=True lua=True owner=True", lines)
+        self.assertIn("remove settings=False lua=False owner=False", lines)
+        self.assertLess(lines.index("disable settings=True lua=True owner=True"),
+                        lines.index("remove settings=False lua=False owner=False"))
 
     def test_uninstall_aborts_before_removing_checkout_on_cleanup_failure(self):
         root, env = self.make_uninstall_sandbox()
@@ -493,7 +514,7 @@ class MotionSecurityTest(unittest.TestCase):
         self.assertTrue(root.exists())
         self.assertTrue(motion.lua_path().exists())
         self.assertTrue(motion.owner_path().exists())
-        self.assertIn("plugin was not removed", result.stderr)
+        self.assertIn("plugin was disabled but not removed", result.stderr)
 
     def test_install_script_refuses_unmanaged_directory(self):
         dest = Path(os.environ["XDG_CONFIG_HOME"]) / "omarchy" / "plugins" / "ahsuunn.ios-motion"
