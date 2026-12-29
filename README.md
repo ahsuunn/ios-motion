@@ -38,7 +38,7 @@ From a local checkout:
 ./install.sh
 ```
 
-Requirements: Omarchy 4.5+ with the Lua Hyprland config (`hl.animation` / `hl.curve`), Quickshell shell plugins, `python3`, and Hyprland 0.56+ for the optional native workspace spring.
+Requirements: Omarchy 4.5+ with the Lua Hyprland config (`hl.animation` / `hl.curve`), Quickshell shell plugins, `python3`, `bash`, `rsync`, `jq`, coreutils `timeout`, and Hyprland 0.56+ for the optional native workspace spring. The installer and uninstaller run as the current user without sudo or pkexec.
 
 ## Usage
 
@@ -65,15 +65,15 @@ Changing a motion control switches the preset label to **Custom** and remembers 
 
 ## How it works
 
-- Settings live in `~/.config/omarchy-ios-motion/settings.json`.
+- Settings and the ownership record live in `~/.config/omarchy-ios-motion/` (`settings.json` and `owner.json`).
 - The plugin writes the Hyprland rules to `~/.local/state/omarchy/toggles/hypr/ios-motion.lua`. Omarchy's `require("default.hypr.toggles")` loads every `.lua` in that directory after the user's `looknfeel.lua`, so these rules win over Omarchy defaults and reload with the config. When omarchy-undercover is disguised, its own `undercover.lua` loads later alphabetically and takes over until you return to Omarchy.
 - Each change is also sent to the running compositor with `hyprctl eval`, so no reload is needed and there is no flicker.
-- `scripts/motion.py` validates the input, writes both files atomically with `0600` permissions, and reports whether the live apply succeeded. It runs as `python3 -S` and calls `hyprctl eval` before writing the toggle file, because writing that file makes the next eval wait about 80 ms on this desktop; see [`context/python-helper-performance.md`](context/python-helper-performance.md). If Hyprland is unreachable the setting is still saved and the footer says it applies on the next reload.
+- `scripts/motion.py` validates the input, writes the owned files atomically with `0600` permissions, and reports whether the live apply succeeded. It runs as `python3 -S` and calls `hyprctl eval` before writing the toggle file, because writing that file makes the next eval wait about 80 ms on this desktop; see [`context/python-helper-performance.md`](context/python-helper-performance.md). If Hyprland is unreachable the setting is still saved and the footer says it applies on the next reload.
 - Speed in Lua is Hyprland's tenths of a second (`500 ms` becomes `speed = 5`). Scratchpad `From bottom` writes `slide bottom` for the in/out leaves and `slidevert` for the base leaf, matching how Undercover drives the sheet; `From top` uses `slide top`.
 - Styles for the workspace switch are `slide`, `fade`, and `slidefade`.
 - With **Spring switching** on, the workspace leaves use native `type = "spring"` curves with `mass = 1` and stiffness/damping derived from the Speed slider and the Bounce slider (damping ratio = 1 - bounce/100). All three workspace leaves share one speed and curve so the incoming and outgoing desktops stay adjacent; see [`context/workspace-gap.md`](context/workspace-gap.md). The preview simulates the same closed-form spring; see [`context/workspace-spring.md`](context/workspace-spring.md).
 - Hyprland's `workspace_wraparound` is written from the panel toggle, default `false`, so the higher-numbered workspace enters from the right and the screen slides left, including when only two workspaces exist; see [`context/workspace-direction.md`](context/workspace-direction.md).
-- Managed files are checked before overwrite or removal: settings carry a `managedBy` marker (legacy plugin schema accepted), the toggle file must start with the managed header, and a helper that runs past 5 seconds is stopped by the panel. The installer refuses unmanaged plugin directories and does not delete unrelated files; see [`context/security-hardening.md`](context/security-hardening.md).
+- Managed files are checked before overwrite or removal: `settings.json` must carry `managedBy` and `ownerToken` matching an `owner.json` record, the toggle file must carry the managed header and the same owner token, and a helper that runs past 5 seconds is stopped by the panel. The uninstaller runs its cleanup helper with a 5 second deadline. The installer refuses unmanaged plugin directories and symlinks and does not delete unrelated files; see [`context/security-hardening.md`](context/security-hardening.md).
 
 ## Files
 
