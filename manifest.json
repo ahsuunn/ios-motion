@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "ahsuunn.ios-motion",
+  "name": "iOS Motion",
+  "version": "0.2.0",
+  "author": "ahsuunn",
+  "description": "iOS-style controls for Hyprland workspace switch and scratchpad animations",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Motion",
+    "description": "Adjust workspace switch and scratchpad motion",
+    "category": "Compositor",
+    "allowMultiple": false,
+    "defaultSection": "left"
+  }
+}
