@@ -8,7 +8,7 @@ An Omarchy shell plugin that tunes Hyprland's **workspace switch** and **scratch
 
 ![Full-screen Hyprland capture of a workspace slide between two desktops, then the scratchpad opening from the bottom and closing out the top](assets/demo.gif)
 
-Full-screen 60 fps capture on a real Omarchy desktop, using clean demo windows (fastfetch, Thunar and micro) so no private content is shown: a workspace switch between two workspaces, then the scratchpad **From bottom** opens from the bottom and closes out the top. The MP4 keeps the full 60 fps; the GIF above is a smaller inline copy. [Watch the MP4](assets/demo.mp4).
+Full-screen 60 fps capture on a real Omarchy desktop, using new demo windows (fastfetch, Thunar and micro) instead of personal apps: a workspace switch between two workspaces, then the scratchpad **From bottom** opens from the bottom and closes out the top. The MP4 keeps the full 60 fps; the GIF above is a smaller inline copy. [Watch the MP4](assets/demo.mp4).
 
 ## Features
 
