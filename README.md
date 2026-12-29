@@ -4,6 +4,12 @@ An Omarchy shell plugin that tunes Hyprland's **workspace switch** and **scratch
 
 <img src="preview.png" width="360" alt="Motion panel">
 
+## Demo
+
+![Real Hyprland capture of the workspace slide between two desktops and the scratchpad opening from the bottom and closing out the top](assets/demo.gif)
+
+60 fps capture of the Tahoe defaults on Hyprland: workspace 1 -> 2 -> 1, then the scratchpad **From bottom** opens and closes. The MP4 keeps the full 60 fps; the GIF above is a smaller inline copy. [Watch the MP4](assets/demo.mp4).
+
 ## Features
 
 - **iOS-style panel** on the bar: grouped cards, segmented controls, green switches, a large title, and a live preview that uses the exact cubic bezier values written to Hyprland. Spring curves with a control point above 1 are sampled directly in the preview, so the overshoot you see is the overshoot Hyprland plays. The scratchpad preview draws a full-height special workspace over a still desktop and follows Hyprland's real direction: **From bottom** opens upward from the bottom and closes upward out the top, **From top** is the vertical mirror, and **Fade** crossfades; see [`context/scratchpad-preview.md`](context/scratchpad-preview.md).
@@ -85,6 +91,7 @@ Changing a motion control switches the preset label to **Custom** and remembers 
 | `i18n/en.json` | Panel strings |
 | `tests/test_motion.py` | Unit tests for normalization and Lua output |
 | `install.sh` / `uninstall.sh` | Local install and clean removal |
+| `assets/demo.gif` / `assets/demo.mp4` | Real Hyprland capture of the workspace slide and scratchpad animation |
 
 ## Verify
 
