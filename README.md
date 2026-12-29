@@ -73,6 +73,7 @@ Changing a motion control switches the preset label to **Custom** and remembers 
 - Styles for the workspace switch are `slide`, `fade`, and `slidefade`.
 - With **Spring switching** on, the workspace leaves use native `type = "spring"` curves with `mass = 1` and stiffness/damping derived from the Speed slider and the Bounce slider (damping ratio = 1 - bounce/100). All three workspace leaves share one speed and curve so the incoming and outgoing desktops stay adjacent; see [`context/workspace-gap.md`](context/workspace-gap.md). The preview simulates the same closed-form spring; see [`context/workspace-spring.md`](context/workspace-spring.md).
 - Hyprland's `workspace_wraparound` is written from the panel toggle, default `false`, so the higher-numbered workspace enters from the right and the screen slides left, including when only two workspaces exist; see [`context/workspace-direction.md`](context/workspace-direction.md).
+- Managed files are checked before overwrite or removal: settings carry a `managedBy` marker (legacy plugin schema accepted), the toggle file must start with the managed header, and a helper that runs past 5 seconds is stopped by the panel. The installer refuses unmanaged plugin directories and does not delete unrelated files; see [`context/security-hardening.md`](context/security-hardening.md).
 
 ## Files
 
