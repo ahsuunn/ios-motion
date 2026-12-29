@@ -315,7 +315,7 @@ Panel {
   Process {
     id: bootProc
     property string payload: ""
-    command: ["python3", root.scriptPath, "boot"]
+    command: ["python3", "-S", root.scriptPath, "boot"]
     stdinEnabled: false
     stdout: StdioCollector {
       onStreamFinished: root.finishBoot(text)
@@ -337,7 +337,7 @@ Panel {
   Process {
     id: saveProc
     property string payload: ""
-    command: ["python3", root.scriptPath, "save"]
+    command: ["python3", "-S", root.scriptPath, "save"]
     stdinEnabled: false
     stdout: StdioCollector {
       onStreamFinished: root.handleResult(text)

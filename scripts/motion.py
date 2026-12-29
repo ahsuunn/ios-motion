@@ -259,6 +259,7 @@ def read_saved():
 
 def run(command: str) -> int:
     default_state = read_stdin_json()
+    write_settings = False
 
     if command == "boot":
         saved = read_saved()
@@ -267,12 +268,7 @@ def run(command: str) -> int:
         if candidate is None:
             candidate = default_state or {}
         state = normalize(candidate, default_state or {})
-        if saved is None or normalize(saved, default_state or {}) != state:
-            try:
-                atomic_write(settings_path(), json.dumps(state, indent=2) + "\n")
-            except Exception as exc:  # noqa: BLE001
-                print(json.dumps({"ok": False, "applied": False, "state": state, "error": str(exc)}))
-                return 1
+        write_settings = saved is None or normalize(saved, default_state or {}) != state
     elif command == "save":
         if default_state is None:
             print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "missing settings JSON"}))
@@ -280,23 +276,25 @@ def run(command: str) -> int:
         previous = read_saved()
         base = previous if previous is not None else {}
         state = normalize(default_state, base)
-        try:
-            atomic_write(settings_path(), json.dumps(state, indent=2) + "\n")
-        except Exception as exc:  # noqa: BLE001
-            print(json.dumps({"ok": False, "applied": False, "state": state, "error": str(exc)}))
-            return 1
+        write_settings = True
     else:
         print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "unknown command"}))
         return 2
 
     lua_text = build_lua(state)
+    # Apply the live rule before writing the toggle file. Writing that file
+    # stirs a config watcher on this desktop and makes the next hyprctl eval
+    # wait about 80 ms, so the live change would otherwise land after the
+    # persistence work. The files are written immediately afterwards.
+    applied, error = apply_lua(lua_text)
     try:
+        if write_settings:
+            atomic_write(settings_path(), json.dumps(state, indent=2) + "\n")
         atomic_write(lua_path(), lua_text)
     except Exception as exc:  # noqa: BLE001
-        print(json.dumps({"ok": False, "applied": False, "state": state, "error": str(exc)}))
+        print(json.dumps({"ok": False, "applied": applied, "state": state, "error": str(exc)}))
         return 1
 
-    applied, error = apply_lua(lua_text)
     print(json.dumps({"ok": True, "applied": applied, "state": state, "error": error}))
     return 0
 
