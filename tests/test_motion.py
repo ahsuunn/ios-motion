@@ -412,6 +412,89 @@ class MotionSecurityTest(unittest.TestCase):
         self.assertIn("unmanaged settings file", result["error"])
         self.assertFalse(motion.owner_path().exists())
 
+    def test_owner_present_recovers_partial_legacy_migration(self):
+        token = self.write_owner()
+        legacy_settings, legacy_lua = self.legacy_files(TAHOE)
+        motion.settings_path().write_text(json.dumps(legacy_settings), encoding="utf-8")
+        motion.lua_path().write_text(legacy_lua, encoding="utf-8")
+        rc, result = self.run_motion("boot", TAHOE)
+        self.assertEqual(rc, 0, result)
+        saved = json.loads(motion.settings_path().read_text(encoding="utf-8"))
+        self.assertEqual(saved["ownerToken"], token)
+        self.assertTrue(motion.lua_path().read_text(encoding="utf-8").startswith(
+            motion.MANAGED_LUA_HEADER + "\n" + motion.lua_owner_line(token) + "\n"
+        ))
+        self.assertEqual(json.loads(motion.owner_path().read_text(encoding="utf-8"))["token"], token)
+
+    def test_owner_present_recovers_after_settings_write_only(self):
+        token = self.write_owner()
+        legacy_settings, _ = self.legacy_files(TAHOE)
+        migration_state = motion.normalize(TAHOE, TAHOE)
+        owned = dict(migration_state)
+        owned["managedBy"] = motion.PLUGIN_ID
+        owned["ownerToken"] = token
+        motion.settings_path().write_text(json.dumps(owned), encoding="utf-8")
+        motion.lua_path().write_text(motion.build_lua(migration_state, None), encoding="utf-8")
+        rc, result = self.run_motion("boot", TAHOE)
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(motion.lua_path().read_text(encoding="utf-8").startswith(
+            motion.MANAGED_LUA_HEADER + "\n" + motion.lua_owner_line(token) + "\n"
+        ))
+
+    def make_uninstall_sandbox(self):
+        rc, _ = self.run_motion("save", TAHOE)
+        self.assertEqual(rc, 0)
+        root = Path(self.tmp.name) / "plugin"
+        (root / "scripts").mkdir(parents=True)
+        shutil.copy2(ROOT / "uninstall.sh", root / "uninstall.sh")
+        shutil.copy2(ROOT / "scripts" / "motion.py", root / "scripts" / "motion.py")
+        fakebin = Path(self.tmp.name) / "bin"
+        fakebin.mkdir(exist_ok=True)
+        omarchy = fakebin / "omarchy"
+        omarchy.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, shutil, sys\n"
+            "if sys.argv[1:3] == ['plugin', 'remove']:\n"
+            "    shutil.rmtree(os.environ.get('FAKE_PLUGIN_ROOT', ''), ignore_errors=True)\n",
+            encoding="utf-8",
+        )
+        hyprctl = fakebin / "hyprctl"
+        hyprctl.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        omarchy.chmod(0o755)
+        hyprctl.chmod(0o755)
+        env = os.environ.copy()
+        env["PATH"] = str(fakebin) + os.pathsep + env.get("PATH", "")
+        env["FAKE_PLUGIN_ROOT"] = str(root)
+        return root, env
+
+    def test_uninstall_cleans_before_removing_installed_checkout(self):
+        root, env = self.make_uninstall_sandbox()
+        result = subprocess.run(
+            ["bash", str(root / "uninstall.sh")], capture_output=True, text=True, env=env
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Removed ahsuunn.ios-motion", result.stdout)
+        self.assertFalse(root.exists())
+        self.assertFalse(motion.settings_path().exists())
+        self.assertFalse(motion.owner_path().exists())
+        self.assertFalse(motion.lua_path().exists())
+
+    def test_uninstall_aborts_before_removing_checkout_on_cleanup_failure(self):
+        root, env = self.make_uninstall_sandbox()
+        parent = motion.lua_path().parent
+        parent.chmod(0o500)
+        try:
+            result = subprocess.run(
+                ["bash", str(root / "uninstall.sh")], capture_output=True, text=True, env=env
+            )
+        finally:
+            parent.chmod(0o700)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(root.exists())
+        self.assertTrue(motion.lua_path().exists())
+        self.assertTrue(motion.owner_path().exists())
+        self.assertIn("plugin was not removed", result.stderr)
+
     def test_install_script_refuses_unmanaged_directory(self):
         dest = Path(os.environ["XDG_CONFIG_HOME"]) / "omarchy" / "plugins" / "ahsuunn.ios-motion"
         dest.mkdir(parents=True, exist_ok=True)

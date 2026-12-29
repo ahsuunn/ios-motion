@@ -533,6 +533,7 @@ def run(command: str) -> int:
         return 1
 
     legacy_settings = None
+    legacy_recovered = False
     if owner_status == "missing":
         settings_exists = path_exists_lstat(settings_path())
         lua_exists = path_exists_lstat(lua_path())
@@ -550,10 +551,23 @@ def run(command: str) -> int:
             # toggle active. The Lua body is checked against the generated
             # output for the loaded state below.
             owner_status = "legacy"
+    elif owner_status == "owned":
+        # A previous migration or save may have been interrupted after the
+        # ownership record was written. Allow the remaining recognized legacy
+        # file to be completed instead of getting stuck as foreign.
+        probe_status, _ = inspect_settings()
+        if probe_status == "foreign":
+            legacy_status, legacy_data = inspect_legacy_settings()
+            if legacy_status == "owned":
+                legacy_settings = legacy_data
+                legacy_recovered = True
 
     if command == "boot":
         if owner_status == "owned":
-            settings_status, saved = inspect_settings()
+            if legacy_recovered:
+                settings_status, saved = "owned", legacy_settings
+            else:
+                settings_status, saved = inspect_settings()
         elif owner_status == "legacy":
             settings_status, saved = ("owned" if legacy_settings is not None else "missing"), legacy_settings
         else:
@@ -569,7 +583,7 @@ def run(command: str) -> int:
         if candidate is None:
             candidate = default_state or {}
         state = normalize(candidate, default_state or {})
-        if owner_status == "legacy":
+        if owner_status == "legacy" or legacy_recovered:
             write_settings = True
         else:
             write_settings = saved is None or normalize(saved, default_state or {}) != state
@@ -578,13 +592,16 @@ def run(command: str) -> int:
             print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "missing settings JSON"}))
             return 1
         if owner_status == "owned":
-            settings_status, previous = inspect_settings()
-            if settings_status == "foreign":
-                print(json.dumps({
-                    "ok": False, "applied": False, "state": {},
-                    "error": "refusing to replace unmanaged settings file",
-                }))
-                return 1
+            if legacy_recovered:
+                previous = legacy_settings
+            else:
+                settings_status, previous = inspect_settings()
+                if settings_status == "foreign":
+                    print(json.dumps({
+                        "ok": False, "applied": False, "state": {},
+                        "error": "refusing to replace unmanaged settings file",
+                    }))
+                    return 1
         elif owner_status == "legacy":
             previous = legacy_settings
         else:
@@ -603,12 +620,14 @@ def run(command: str) -> int:
                 "error": "refusing to replace unmanaged toggle file",
             }))
             return 1
-    elif owner_status == "owned" and inspect_lua() == "foreign":
-        print(json.dumps({
-            "ok": False, "applied": False, "state": {},
-            "error": "refusing to replace unmanaged toggle file",
-        }))
-        return 1
+    elif owner_status == "owned":
+        lua_status = inspect_lua()
+        if lua_status == "foreign" and not legacy_lua_matches(state):
+            print(json.dumps({
+                "ok": False, "applied": False, "state": {},
+                "error": "refusing to replace unmanaged toggle file",
+            }))
+            return 1
 
     if token is None:
         token = secrets.token_hex(16)
