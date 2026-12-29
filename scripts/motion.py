@@ -191,6 +191,40 @@ def inspect_lua():
     return "owned" if raw.startswith(expected) else "foreign"
 
 
+def inspect_legacy_settings():
+    """Recognize a 0.3.2 settings file so a normal upgrade can be migrated."""
+    path = settings_path()
+    if not path_exists_lstat(path):
+        return "missing", None
+    try:
+        raw = read_bounded(path, MAX_SETTINGS_BYTES)
+    except Exception:
+        return "foreign", None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return "foreign", None
+    if not isinstance(data, dict) or data.get("version") != 1:
+        return "foreign", None
+    if data.get("managedBy") != PLUGIN_ID or "ownerToken" in data:
+        return "foreign", None
+    if not isinstance(data.get("workspace"), dict) or not isinstance(data.get("scratchpad"), dict):
+        return "foreign", None
+    return "owned", data
+
+
+def legacy_lua_matches(state) -> bool:
+    """The 0.3.2 toggle must match what that version generated for this state."""
+    path = lua_path()
+    if not path_exists_lstat(path):
+        return True
+    try:
+        raw = read_bounded(path, MAX_LUA_BYTES)
+    except Exception:
+        return False
+    return raw == build_lua(state, None).encode("utf-8")
+
+
 def normalized_curve(value, fallback):
     if not isinstance(value, list) or len(value) != 4 or not all(is_number(v) for v in value):
         return list(fallback)
@@ -432,6 +466,7 @@ def cleanup() -> int:
     """Remove only files this plugin owns; leave user files in place."""
     removed = []
     preserved = []
+    failures = []
     lua_status = inspect_lua()
     if lua_status == "owned":
         try:
@@ -439,8 +474,10 @@ def cleanup() -> int:
             removed.append(str(lua_path()))
         except OSError:
             preserved.append(str(lua_path()))
+            failures.append("toggle removal failed")
     elif lua_status == "foreign":
         preserved.append(str(lua_path()))
+        failures.append("unmanaged toggle preserved")
 
     settings_status, _ = inspect_settings()
     if settings_status == "owned":
@@ -449,25 +486,39 @@ def cleanup() -> int:
             removed.append(str(settings_path()))
         except OSError:
             preserved.append(str(settings_path()))
+            failures.append("settings removal failed")
     elif settings_status == "foreign":
         preserved.append(str(settings_path()))
 
     owner_status, _ = inspect_owner()
     if owner_status == "owned":
-        try:
-            owner_path().unlink()
-            removed.append(str(owner_path()))
-        except OSError:
+        if failures:
+            # Keep the record so a later cleanup can verify the file that
+            # could not be removed.
             preserved.append(str(owner_path()))
+        else:
+            try:
+                owner_path().unlink()
+                removed.append(str(owner_path()))
+            except OSError:
+                preserved.append(str(owner_path()))
+                failures.append("ownership record removal failed")
     elif owner_status == "foreign":
         preserved.append(str(owner_path()))
+        failures.append("unmanaged ownership record preserved")
 
     try:
         config_dir().rmdir()
     except OSError:
         pass
-    print(json.dumps({"ok": True, "removed": removed, "preserved": preserved}))
-    return 0
+    ok = not failures
+    print(json.dumps({
+        "ok": ok,
+        "removed": removed,
+        "preserved": preserved,
+        "error": "" if ok else "; ".join(failures),
+    }))
+    return 0 if ok else 1
 
 
 def run(command: str) -> int:
@@ -481,8 +532,32 @@ def run(command: str) -> int:
         }))
         return 1
 
+    legacy_settings = None
+    if owner_status == "missing":
+        settings_exists = path_exists_lstat(settings_path())
+        lua_exists = path_exists_lstat(lua_path())
+        if settings_exists:
+            legacy_status, legacy_data = inspect_legacy_settings()
+            if legacy_status != "owned":
+                print(json.dumps({
+                    "ok": False, "applied": False, "state": {},
+                    "error": "refusing to replace unmanaged settings file",
+                }))
+                return 1
+            legacy_settings = legacy_data
+        if settings_exists or lua_exists:
+            # Migrate a recognized 0.3.2 install instead of leaving the old
+            # toggle active. The Lua body is checked against the generated
+            # output for the loaded state below.
+            owner_status = "legacy"
+
     if command == "boot":
-        settings_status, saved = inspect_settings()
+        if owner_status == "owned":
+            settings_status, saved = inspect_settings()
+        elif owner_status == "legacy":
+            settings_status, saved = ("owned" if legacy_settings is not None else "missing"), legacy_settings
+        else:
+            settings_status, saved = "missing", None
         if settings_status == "foreign":
             print(json.dumps({
                 "ok": False, "applied": False, "state": {},
@@ -494,18 +569,26 @@ def run(command: str) -> int:
         if candidate is None:
             candidate = default_state or {}
         state = normalize(candidate, default_state or {})
-        write_settings = saved is None or normalize(saved, default_state or {}) != state
+        if owner_status == "legacy":
+            write_settings = True
+        else:
+            write_settings = saved is None or normalize(saved, default_state or {}) != state
     elif command == "save":
         if default_state is None:
             print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "missing settings JSON"}))
             return 1
-        settings_status, previous = inspect_settings()
-        if settings_status == "foreign":
-            print(json.dumps({
-                "ok": False, "applied": False, "state": {},
-                "error": "refusing to replace unmanaged settings file",
-            }))
-            return 1
+        if owner_status == "owned":
+            settings_status, previous = inspect_settings()
+            if settings_status == "foreign":
+                print(json.dumps({
+                    "ok": False, "applied": False, "state": {},
+                    "error": "refusing to replace unmanaged settings file",
+                }))
+                return 1
+        elif owner_status == "legacy":
+            previous = legacy_settings
+        else:
+            previous = None
         base = previous if previous is not None else {}
         state = normalize(default_state, base)
         write_settings = True
@@ -513,7 +596,14 @@ def run(command: str) -> int:
         print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "unknown command"}))
         return 2
 
-    if inspect_lua() == "foreign":
+    if owner_status == "legacy":
+        if not legacy_lua_matches(state):
+            print(json.dumps({
+                "ok": False, "applied": False, "state": {},
+                "error": "refusing to replace unmanaged toggle file",
+            }))
+            return 1
+    elif owner_status == "owned" and inspect_lua() == "foreign":
         print(json.dumps({
             "ok": False, "applied": False, "state": {},
             "error": "refusing to replace unmanaged toggle file",

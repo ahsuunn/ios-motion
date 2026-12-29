@@ -337,9 +337,80 @@ class MotionSecurityTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             rc = motion.cleanup()
         result = json.loads(out.getvalue())
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 1)
+        self.assertFalse(result["ok"])
         self.assertTrue(motion.lua_path().exists())
+        self.assertTrue(motion.owner_path().exists())
         self.assertIn(str(motion.lua_path()), result["preserved"])
+
+    def test_cleanup_keeps_owner_when_owned_file_removal_fails(self):
+        rc, _ = self.run_motion("save", TAHOE)
+        self.assertEqual(rc, 0)
+        parent = motion.lua_path().parent
+        parent.chmod(0o500)
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = motion.cleanup()
+        finally:
+            parent.chmod(0o700)
+        result = json.loads(out.getvalue())
+        self.assertEqual(rc, 1)
+        self.assertFalse(result["ok"])
+        self.assertTrue(motion.lua_path().exists())
+        self.assertTrue(motion.owner_path().exists())
+        self.assertIn(str(motion.owner_path()), result["preserved"])
+
+    def legacy_files(self, settings=None):
+        state = motion.normalize(settings or TAHOE, TAHOE)
+        legacy_settings = dict(state)
+        legacy_settings["managedBy"] = motion.PLUGIN_ID
+        return legacy_settings, motion.build_lua(state, None)
+
+    def test_migrates_legacy_0_3_2_files_on_upgrade(self):
+        raw = dict(TAHOE)
+        raw["wraparound"] = True
+        raw["workspace"] = dict(TAHOE["workspace"], speedMs=640, style="fade", spring=True, springBounce=12)
+        raw["scratchpad"] = dict(TAHOE["scratchpad"], speedMs=440, style="top", spring=False)
+        legacy_settings, legacy_lua = self.legacy_files(raw)
+        motion.settings_path().write_text(json.dumps(legacy_settings), encoding="utf-8")
+        motion.lua_path().write_text(legacy_lua, encoding="utf-8")
+        rc, result = self.run_motion("boot", TAHOE)
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(result["ok"])
+        owner = json.loads(motion.owner_path().read_text(encoding="utf-8"))
+        saved = json.loads(motion.settings_path().read_text(encoding="utf-8"))
+        self.assertEqual(saved["ownerToken"], owner["token"])
+        self.assertEqual(saved["workspace"]["speedMs"], 640)
+        self.assertEqual(saved["workspace"]["style"], "fade")
+        self.assertTrue(saved["workspace"]["spring"])
+        self.assertEqual(saved["workspace"]["springBounce"], 12)
+        self.assertEqual(saved["scratchpad"]["speedMs"], 440)
+        self.assertEqual(saved["scratchpad"]["style"], "top")
+        self.assertFalse(saved["scratchpad"]["spring"])
+        self.assertTrue(saved["wraparound"])
+        self.assertTrue(motion.lua_path().read_text(encoding="utf-8").startswith(
+            motion.MANAGED_LUA_HEADER + "\n" + motion.lua_owner_line(owner["token"]) + "\n"
+        ))
+        self.assertEqual(motion.inspect_lua(), "owned")
+
+    def test_legacy_lua_mismatch_is_refused(self):
+        legacy_settings, legacy_lua = self.legacy_files(TAHOE)
+        motion.settings_path().write_text(json.dumps(legacy_settings), encoding="utf-8")
+        edited = legacy_lua + "-- user edit\n"
+        motion.lua_path().write_text(edited, encoding="utf-8")
+        rc, result = self.run_motion("boot", TAHOE)
+        self.assertEqual(rc, 1)
+        self.assertIn("unmanaged toggle file", result["error"])
+        self.assertEqual(motion.lua_path().read_text(encoding="utf-8"), edited)
+        self.assertFalse(motion.owner_path().exists())
+
+    def test_legacy_settings_without_marker_is_refused(self):
+        motion.settings_path().write_text(json.dumps(TAHOE), encoding="utf-8")
+        rc, result = self.run_motion("boot", TAHOE)
+        self.assertEqual(rc, 1)
+        self.assertIn("unmanaged settings file", result["error"])
+        self.assertFalse(motion.owner_path().exists())
 
     def test_install_script_refuses_unmanaged_directory(self):
         dest = Path(os.environ["XDG_CONFIG_HOME"]) / "omarchy" / "plugins" / "ahsuunn.ios-motion"
