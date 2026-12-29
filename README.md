@@ -6,7 +6,7 @@ An Omarchy shell plugin that tunes Hyprland's **workspace switch** and **scratch
 
 ## Features
 
-- **iOS-style panel** on the bar: grouped cards, segmented controls, green switches, a large title, and a live preview that uses the exact cubic bezier values written to Hyprland. Spring curves with a control point above 1 are sampled directly in the preview, so the overshoot you see is the overshoot Hyprland plays.
+- **iOS-style panel** on the bar: grouped cards, segmented controls, green switches, a large title, and a live preview that uses the exact cubic bezier values written to Hyprland. Spring curves with a control point above 1 are sampled directly in the preview, so the overshoot you see is the overshoot Hyprland plays. The scratchpad preview draws a full-height special workspace over a still desktop and follows Hyprland's real direction: **From bottom** opens upward from the bottom and closes upward out the top, **From top** is the vertical mirror, and **Fade** crossfades; see [`context/scratchpad-preview.md`](context/scratchpad-preview.md).
 - **Three presets**:
   - **Tahoe** (default): the macOS Undercover curves. Workspace slide `0.25, 1.0, 0.5, 1.0` at `0.50 s`; scratchpad `slide bottom` at `0.32 s` in / `0.26 s` out with `0.10, 0.90, 0.20, 1.0` on open and `0.25, 1.0, 0.5, 1.0` on close. This is Undercover's curves and style with the scratchpad speed shortened from its `0.50 s` because `0.50 s` was slower than the desktop's previous `0.30 s` special workspace animation; see [`context/animation-timing.md`](context/animation-timing.md). Set the Speed slider to `0.50 s` for the exact Undercover timing.
   - **iOS**: springy sheet. Workspace slide `0.22, 1.0, 0.36, 1.0` at `0.42 s`; scratchpad at `0.48 s` with a `2.6%` overshoot on open.

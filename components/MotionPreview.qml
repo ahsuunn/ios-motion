@@ -4,7 +4,10 @@ import "../Model.js" as Model
 // Miniature preview of the two Hyprland animations the panel controls.
 // It samples the same cubic bezier, native spring and durations that are
 // written to Lua, including y values above 1 so spring overshoot shows up
-// here too.
+// here too. The scratchpad is drawn as a special workspace over a still
+// desktop: "slide bottom" enters from the bottom and leaves out the top,
+// "slide top" enters from the top and leaves out the bottom, matching
+// Hyprland's WorkspaceAnimationController handling of the In/Out leaves.
 Item {
   id: root
 
@@ -78,67 +81,46 @@ Item {
     }
   }
 
-  Rectangle {
+  Item {
+    visible: !root.workspaceMode
     anchors.fill: parent
-    visible: !root.workspaceMode
-    radius: 16
-    color: "#000000"
-    opacity: root.workspaceMode ? 0 : 0.3 * root.clampedProgress
-  }
 
-  Rectangle {
-    id: sheet
-    visible: !root.workspaceMode
-    x: root.width * 0.09
-    width: root.width * 0.82
-    radius: 14
-    color: root.dark ? "#2C2C2E" : "#FFFFFF"
-    border.width: 1
-    border.color: root.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
-    clip: true
+    // The normal workspace stays still behind the scratchpad.
+    MiniDesktop {
+      anchors.fill: parent
+      dark: root.dark
+      accent: root.accent
+      variant: 0
+    }
 
-    readonly property real maxHeight: root.height * 0.80
-    readonly property real shownHeight: root.style === "fade" ? maxHeight : maxHeight * Math.max(0, root.progress)
-    height: shownHeight
-    y: root.style === "top" ? 0 : (root.style === "fade" ? (root.height - maxHeight) / 2 + 4 : root.height - height)
-    opacity: root.style === "fade" ? root.clampedProgress : 1
+    // Hyprland's specialWorkspaceIn/Out offset. For "slide bottom" the In
+    // leaf starts at +Y and animates to 0, while Out goes to -Y, so the
+    // closing scratchpad keeps travelling upward out the top. "slide top"
+    // is the vertical mirror; "fade" never moves.
+    Rectangle {
+      id: specialSurface
+      width: parent.width
+      height: parent.height
+      radius: 16
+      clip: true
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: root.dark ? "#2D2B63" : "#E8E6FF" }
+        GradientStop { position: 1.0; color: root.dark ? "#11121F" : "#F4F3FF" }
+      }
+      opacity: root.style === "fade" ? root.clampedProgress : 1
+      y: {
+        if (root.style === "fade") return 0
+        var remaining = 1 - root.progress
+        if (root.style === "bottom")
+          return (root.animIsIn ? 1 : -1) * root.height * remaining
+        return (root.animIsIn ? -1 : 1) * root.height * remaining
+      }
 
-    Item {
-      width: sheet.width
-      height: sheet.maxHeight
-      y: 0
-
-      Rectangle {
-        x: (parent.width - width) / 2
-        y: 8
-        width: 34
-        height: 5
-        radius: 2.5
-        color: root.dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.18)
-      }
-      Rectangle {
-        x: 14; y: 24; width: 68; height: 8; radius: 4
-        color: root.dark ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(0, 0, 0, 0.76)
-      }
-      Rectangle {
-        x: parent.width - 14 - 38; y: 24; width: 38; height: 8; radius: 4
-        color: root.accent
-      }
-      Rectangle {
-        x: 14; y: 36; width: parent.width - 28; height: 22; radius: 8
-        color: root.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.04)
-      }
-      Rectangle {
-        x: 22; y: 46; width: parent.width * 0.34; height: 5; radius: 2.5
-        color: root.dark ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(0, 0, 0, 0.16)
-      }
-      Rectangle {
-        x: 14; y: 62; width: parent.width - 28; height: 16; radius: 8
-        color: root.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.04)
-      }
-      Rectangle {
-        x: 22; y: 69; width: parent.width * 0.46; height: 5; radius: 2.5
-        color: root.dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.11)
+      MiniDesktop {
+        anchors.fill: parent
+        dark: root.dark
+        accent: root.accent
+        variant: 1
       }
     }
   }
