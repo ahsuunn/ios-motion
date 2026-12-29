@@ -6,9 +6,9 @@ An Omarchy shell plugin that tunes Hyprland's **workspace switch** and **scratch
 
 ## Demo
 
-![Real Hyprland capture of the workspace slide between two desktops and the scratchpad opening from the bottom and closing out the top](assets/demo.gif)
+![Full-screen Hyprland capture of a workspace slide between two desktops, then the scratchpad opening from the bottom and closing out the top](assets/demo.gif)
 
-60 fps capture of the Tahoe defaults on Hyprland: workspace 1 -> 2 -> 1, then the scratchpad **From bottom** opens and closes. The MP4 keeps the full 60 fps; the GIF above is a smaller inline copy. [Watch the MP4](assets/demo.mp4).
+Full-screen 60 fps capture on a real Omarchy desktop, using clean demo windows (fastfetch, Thunar and micro) so no private content is shown: a workspace switch between two workspaces, then the scratchpad **From bottom** opens from the bottom and closes out the top. The MP4 keeps the full 60 fps; the GIF above is a smaller inline copy. [Watch the MP4](assets/demo.mp4).
 
 ## Features
 
@@ -91,7 +91,7 @@ Changing a motion control switches the preset label to **Custom** and remembers 
 | `i18n/en.json` | Panel strings |
 | `tests/test_motion.py` | Unit tests for normalization and Lua output |
 | `install.sh` / `uninstall.sh` | Local install and clean removal |
-| `assets/demo.gif` / `assets/demo.mp4` | Real Hyprland capture of the workspace slide and scratchpad animation |
+| `assets/demo.gif` / `assets/demo.mp4` | Full-screen capture of the workspace slide and scratchpad animation on the real desktop |
 
 ## Verify
 
