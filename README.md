@@ -19,17 +19,17 @@ An Omarchy shell plugin that tunes Hyprland's **workspace switch** and **scratch
 
 ## Install
 
-From this checkout:
+With the Omarchy plugin manager:
+
+```bash
+omarchy plugin add https://github.com/ahsuunn/omarchy-ios-motion --enable --yes
+omarchy bar put ahsuunn.ios-motion --section left --after rob.scratchpad
+```
+
+From a local checkout:
 
 ```bash
 ./install.sh
-```
-
-The standard plugin manager flow works too once the repo has a remote:
-
-```bash
-omarchy plugin add <git-url> --enable --yes
-omarchy bar put ahsuunn.ios-motion --section left --after rob.scratchpad
 ```
 
 Requirements: Omarchy 4.5+ with the Lua Hyprland config (`hl.animation` / `hl.curve`), Quickshell shell plugins, `python3`, and Hyprland 0.56+ for the optional native workspace spring.
