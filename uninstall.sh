@@ -2,14 +2,20 @@
 set -euo pipefail
 
 ID="ahsuunn.ios-motion"
-CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
-STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 omarchy plugin disable "$ID" 2>/dev/null || true
 omarchy plugin remove "$ID" --yes 2>/dev/null || true
 
-rm -f "$STATE/omarchy/toggles/hypr/ios-motion.lua"
-rm -rf "$CFG/omarchy-ios-motion"
+# Remove only files whose managed header or schema this plugin recognises.
+# User files in the settings directory are left untouched.
+if [[ -f "$ROOT/scripts/motion.py" ]]; then
+  python3 -S "$ROOT/scripts/motion.py" cleanup \
+    || echo "Could not verify owned files; left settings and toggle file in place." >&2
+else
+  echo "Helper not found; left settings and toggle file in place." >&2
+fi
+
 hyprctl reload >/dev/null 2>&1 || true
 
 echo "Removed $ID. Workspace animations are back to Omarchy defaults."

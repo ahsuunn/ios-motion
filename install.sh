@@ -6,8 +6,21 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
 DST="$CFG/omarchy/plugins/$ID"
 
+if [[ -L "$DST" ]]; then
+  echo "Refusing to install into symlink $DST." >&2
+  exit 1
+fi
+if [[ -d "$DST" ]] && [[ -n "$(ls -A "$DST" 2>/dev/null)" ]]; then
+  if [[ ! -f "$DST/manifest.json" ]] || ! jq -e --arg id "$ID" '.id == $id' "$DST/manifest.json" >/dev/null 2>&1; then
+    echo "Refusing to install into $DST: directory is not managed by $ID." >&2
+    exit 1
+  fi
+fi
+
 mkdir -p "$DST"
-rsync -a --delete \
+# Keep unrelated files that may already live in the plugin directory; only
+# overwrite the files this checkout provides.
+rsync -a \
   --exclude '.git' \
   --exclude '.gitignore' \
   --exclude '.test-*' \

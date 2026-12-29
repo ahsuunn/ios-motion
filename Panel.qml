@@ -344,6 +344,35 @@ Panel {
     onTriggered: root.applyNow()
   }
 
+  // The helper is a small local script, but a blocked or corrupted settings
+  // path must not leave the panel stuck with a running Process forever.
+  Timer {
+    id: bootDeadline
+    interval: 5000
+    repeat: false
+    onTriggered: {
+      if (!bootProc.running) return
+      bootProc.running = false
+      root.statusOk = false
+      root.statusKey = "statusFailed"
+    }
+  }
+
+  Timer {
+    id: saveDeadline
+    interval: 5000
+    repeat: false
+    onTriggered: {
+      if (!saveProc.running) return
+      var queued = root.saveQueued
+      root.saveQueued = false
+      saveProc.running = false
+      root.statusOk = false
+      root.statusKey = "statusFailed"
+      if (queued) Qt.callLater(root.applyNow)
+    }
+  }
+
   Timer {
     id: previewDebounce
     interval: 170
@@ -369,8 +398,10 @@ Panel {
       write(payload)
       payload = ""
       stdinEnabled = false
+      bootDeadline.restart()
     }
     onExited: function(exitCode) {
+      bootDeadline.stop()
       if (exitCode !== 0) {
         root.statusOk = false
         root.statusKey = "statusFailed"
@@ -391,8 +422,10 @@ Panel {
       write(payload)
       payload = ""
       stdinEnabled = false
+      saveDeadline.restart()
     }
     onExited: function(exitCode) {
+      saveDeadline.stop()
       if (exitCode !== 0) {
         root.statusOk = false
         root.statusKey = "statusFailed"

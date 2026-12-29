@@ -8,6 +8,7 @@ file, then applies the same Lua through `hyprctl eval` for an instant change.
 Usage:
   motion.py boot < defaults.json
   motion.py save < settings.json
+  motion.py cleanup
 
 Prints one JSON object on stdout:
   {"ok": true, "applied": true, "state": {...}, "error": ""}
@@ -20,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -28,6 +30,12 @@ from pathlib import Path
 WORKSPACE_STYLES = {"slide", "fade", "slidefade"}
 SCRATCHPAD_STYLES = {"bottom", "top", "fade"}
 LUA_FILE_NAME = "ios-motion.lua"
+PLUGIN_ID = "ahsuunn.ios-motion"
+MAX_SETTINGS_BYTES = 64 * 1024
+MAX_LUA_BYTES = 64 * 1024
+MANAGED_LUA_HEADER = (
+    "-- Managed by the Omarchy plugin ahsuunn.ios-motion. Do not edit by hand."
+)
 
 
 def config_dir() -> Path:
@@ -57,13 +65,71 @@ def clamp(value: float, low: float, high: float) -> float:
 
 
 def read_stdin_json():
-    raw = sys.stdin.read()
-    if not raw.strip():
+    raw = sys.stdin.read(MAX_SETTINGS_BYTES + 1)
+    if len(raw) > MAX_SETTINGS_BYTES or not raw.strip():
         return None
     try:
-        return json.loads(raw)
+        data = json.loads(raw)
     except Exception:
         return None
+    return data if isinstance(data, dict) else None
+
+
+def read_bounded(path: Path, max_bytes: int) -> bytes:
+    """Read a small regular file without following symlinks or blocking on FIFOs."""
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("not a regular file")
+    if info.st_size > max_bytes:
+        raise ValueError("file too large")
+    with path.open("rb") as handle:
+        raw = handle.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError("file too large")
+    return raw
+
+
+def is_managed_settings(data) -> bool:
+    if not isinstance(data, dict):
+        return False
+    marker = data.get("managedBy")
+    if marker is not None:
+        return marker == PLUGIN_ID
+    # Settings written before 0.3.2 had no explicit marker. Accept only the
+    # schema this plugin writes.
+    return isinstance(data.get("workspace"), dict) and isinstance(data.get("scratchpad"), dict)
+
+
+def inspect_settings():
+    """Return ('missing' | 'owned' | 'foreign', parsed_dict_or_None)."""
+    path = settings_path()
+    try:
+        raw = read_bounded(path, MAX_SETTINGS_BYTES)
+    except FileNotFoundError:
+        return "missing", None
+    except Exception:
+        return "foreign", None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return "foreign", None
+    if not is_managed_settings(data):
+        return "foreign", None
+    return "owned", data
+
+
+def inspect_lua():
+    """Return 'missing', 'owned' or 'foreign' for the generated toggle file."""
+    path = lua_path()
+    try:
+        raw = read_bounded(path, MAX_LUA_BYTES)
+    except FileNotFoundError:
+        return "missing"
+    except Exception:
+        return "foreign"
+    if not raw.startswith(MANAGED_LUA_HEADER.encode("utf-8")):
+        return "foreign"
+    return "owned"
 
 
 def normalized_curve(value, fallback):
@@ -183,7 +249,7 @@ def build_lua(state) -> str:
     sp_base_style, sp_slide_style = scratchpad_styles(sp["style"])
 
     lines = [
-        "-- Managed by the Omarchy plugin ahsuunn.ios-motion. Do not edit by hand.",
+        MANAGED_LUA_HEADER,
         "-- Keep slide direction tied to workspace order; see context/workspace-direction.md.",
         "",
     ]
@@ -295,11 +361,40 @@ def apply_lua(lua_text: str):
 
 
 def read_saved():
+    status, data = inspect_settings()
+    return data if status == "owned" else None
+
+
+def cleanup() -> int:
+    """Remove only files this plugin owns; leave user files in place."""
+    removed = []
+    preserved = []
+    lua_status = inspect_lua()
+    if lua_status == "owned":
+        try:
+            lua_path().unlink()
+            removed.append(str(lua_path()))
+        except OSError:
+            preserved.append(str(lua_path()))
+    elif lua_status == "foreign":
+        preserved.append(str(lua_path()))
+
+    settings_status, _ = inspect_settings()
+    if settings_status == "owned":
+        try:
+            settings_path().unlink()
+            removed.append(str(settings_path()))
+        except OSError:
+            preserved.append(str(settings_path()))
+    elif settings_status == "foreign":
+        preserved.append(str(settings_path()))
+
     try:
-        with settings_path().open("r", encoding="utf-8") as handle:
-            return json.load(handle)
-    except Exception:
-        return None
+        config_dir().rmdir()
+    except OSError:
+        pass
+    print(json.dumps({"ok": True, "removed": removed, "preserved": preserved}))
+    return 0
 
 
 def run(command: str) -> int:
@@ -307,7 +402,13 @@ def run(command: str) -> int:
     write_settings = False
 
     if command == "boot":
-        saved = read_saved()
+        settings_status, saved = inspect_settings()
+        if settings_status == "foreign":
+            print(json.dumps({
+                "ok": False, "applied": False, "state": {},
+                "error": "refusing to replace unmanaged settings file",
+            }))
+            return 1
         candidate = saved if saved is not None else default_state
         # Fill anything missing from the UI's default state.
         if candidate is None:
@@ -318,13 +419,26 @@ def run(command: str) -> int:
         if default_state is None:
             print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "missing settings JSON"}))
             return 1
-        previous = read_saved()
+        settings_status, previous = inspect_settings()
+        if settings_status == "foreign":
+            print(json.dumps({
+                "ok": False, "applied": False, "state": {},
+                "error": "refusing to replace unmanaged settings file",
+            }))
+            return 1
         base = previous if previous is not None else {}
         state = normalize(default_state, base)
         write_settings = True
     else:
         print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "unknown command"}))
         return 2
+
+    if inspect_lua() == "foreign":
+        print(json.dumps({
+            "ok": False, "applied": False, "state": {},
+            "error": "refusing to replace unmanaged toggle file",
+        }))
+        return 1
 
     lua_text = build_lua(state)
     # Apply the live rule before writing the toggle file. Writing that file
@@ -334,7 +448,9 @@ def run(command: str) -> int:
     applied, error = apply_lua(lua_text)
     try:
         if write_settings:
-            atomic_write(settings_path(), json.dumps(state, indent=2) + "\n")
+            settings_payload = dict(state)
+            settings_payload["managedBy"] = PLUGIN_ID
+            atomic_write(settings_path(), json.dumps(settings_payload, indent=2) + "\n")
         atomic_write(lua_path(), lua_text)
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"ok": False, "applied": applied, "state": state, "error": str(exc)}))
@@ -345,9 +461,11 @@ def run(command: str) -> int:
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or sys.argv[1] not in ("boot", "save"):
-        print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "usage: motion.py boot|save"}))
+    if len(sys.argv) != 2 or sys.argv[1] not in ("boot", "save", "cleanup"):
+        print(json.dumps({"ok": False, "applied": False, "state": {}, "error": "usage: motion.py boot|save|cleanup"}))
         return 2
+    if sys.argv[1] == "cleanup":
+        return cleanup()
     return run(sys.argv[1])
 
 
