@@ -1,0 +1,121 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("motion", ROOT / "scripts" / "motion.py")
+motion = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(motion)
+
+TAHOE = {
+    "version": 1,
+    "preset": "tahoe",
+    "basePreset": "tahoe",
+    "workspace": {
+        "speedMs": 500,
+        "style": "slide",
+        "inCurve": [0.25, 1.0, 0.5, 1.0],
+        "outCurve": [0.25, 1.0, 0.5, 1.0],
+    },
+    "scratchpad": {
+        "speedMs": 320,
+        "style": "bottom",
+        "spring": True,
+        "inCurve": [0.10, 0.90, 0.20, 1.0],
+        "outCurve": [0.25, 1.0, 0.5, 1.0],
+    },
+}
+
+
+class MotionLuaTest(unittest.TestCase):
+    def test_tahoe_lua_curves_and_timing(self):
+        state = motion.normalize(TAHOE, TAHOE)
+        lua = motion.build_lua(state)
+        self.assertIn('hl.curve("iosmWkIn", { type = "bezier", points = { { 0.25, 1 }, { 0.5, 1 } } })', lua)
+        self.assertIn(
+            'leaf = "workspacesIn", enabled = true, speed = 5, bezier = "iosmWkIn", style = "slide"',
+            lua,
+        )
+        self.assertIn(
+            'leaf = "workspacesOut", enabled = true, speed = 4, bezier = "iosmWkOut", style = "slide"',
+            lua,
+        )
+        self.assertIn(
+            'leaf = "specialWorkspaceIn", enabled = true, speed = 3.2, bezier = "iosmSpIn", style = "slide bottom"',
+            lua,
+        )
+        self.assertIn(
+            'leaf = "specialWorkspaceOut", enabled = true, speed = 2.56, bezier = "iosmSpOut", style = "slide bottom"',
+            lua,
+        )
+        self.assertIn(
+            'leaf = "specialWorkspace", enabled = true, speed = 3.2, bezier = "iosmSpIn", style = "slidevert"',
+            lua,
+        )
+
+    def test_scratchpad_from_top(self):
+        raw = {
+            "workspace": TAHOE["workspace"],
+            "scratchpad": dict(TAHOE["scratchpad"], style="top"),
+        }
+        lua = motion.build_lua(motion.normalize(raw, TAHOE))
+        self.assertIn('leaf = "specialWorkspaceIn", enabled = true, speed = 3.2, bezier = "iosmSpIn", style = "slide top"', lua)
+        self.assertIn('leaf = "specialWorkspace", enabled = true, speed = 3.2, bezier = "iosmSpIn", style = "slidevert"', lua)
+
+    def test_scratchpad_fade(self):
+        raw = {
+            "workspace": TAHOE["workspace"],
+            "scratchpad": dict(TAHOE["scratchpad"], style="fade"),
+        }
+        lua = motion.build_lua(motion.normalize(raw, TAHOE))
+        self.assertIn('style = "fade"', lua)
+        self.assertNotIn("slide bottom", lua)
+
+    def test_workspace_style_passthrough(self):
+        raw = {
+            "workspace": dict(TAHOE["workspace"], style="slidefade"),
+            "scratchpad": TAHOE["scratchpad"],
+        }
+        lua = motion.build_lua(motion.normalize(raw, TAHOE))
+        self.assertIn('leaf = "workspaces", enabled = true, speed = 5, bezier = "iosmWkIn", style = "slidefade"', lua)
+
+    def test_speed_is_clamped_and_rounded(self):
+        raw = {
+            "workspace": dict(TAHOE["workspace"], speedMs=5000),
+            "scratchpad": dict(TAHOE["scratchpad"], speedMs=47),
+        }
+        state = motion.normalize(raw, TAHOE)
+        self.assertEqual(state["workspace"]["speedMs"], 1200)
+        self.assertEqual(state["scratchpad"]["speedMs"], 120)
+        lua = motion.build_lua(state)
+        self.assertIn("speed = 12,", lua)
+        self.assertIn("speed = 1.2,", lua)
+
+    def test_invalid_style_falls_back(self):
+        raw = {
+            "workspace": dict(TAHOE["workspace"], style="genie"),
+            "scratchpad": dict(TAHOE["scratchpad"], style="spin"),
+        }
+        state = motion.normalize(raw, TAHOE)
+        self.assertEqual(state["workspace"]["style"], "slide")
+        self.assertEqual(state["scratchpad"]["style"], "bottom")
+
+    def test_curve_allows_spring_overshoot(self):
+        raw = {
+            "workspace": TAHOE["workspace"],
+            "scratchpad": dict(TAHOE["scratchpad"], inCurve=[0.20, 1.28, 0.35, 1.0]),
+        }
+        state = motion.normalize(raw, TAHOE)
+        self.assertEqual(state["scratchpad"]["inCurve"], [0.2, 1.28, 0.35, 1.0])
+        lua = motion.build_lua(state)
+        self.assertIn("{ 0.2, 1.28 }, { 0.35, 1 }", lua)
+
+    def test_custom_preset_and_base_are_preserved(self):
+        raw = dict(TAHOE, preset="custom", basePreset="ios")
+        state = motion.normalize(raw, TAHOE)
+        self.assertEqual(state["preset"], "custom")
+        self.assertEqual(state["basePreset"], "ios")
+
+
+if __name__ == "__main__":
+    unittest.main()
