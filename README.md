@@ -2,11 +2,15 @@
 
 An Omarchy shell plugin that tunes Hyprland's **workspace switch** and **scratchpad** (special workspace) animations from an iOS-style settings sheet. The default is the macOS Tahoe feel from [omarchy-undercover](https://github.com/MISTERNEGATIVE21/omarchy-undercover): a smooth horizontal workspace slide and a scratchpad sheet that springs up from the bottom edge.
 
-<img src="preview.png" width="360" alt="Motion panel">
+<p align="center">
+  <img src="preview.png" width="360" alt="Motion panel">
+</p>
 
 ## Demo
 
-![Full-screen Hyprland capture of a workspace slide between two desktops, then the scratchpad opening from the bottom and closing out the top](assets/demo.gif)
+<p align="center">
+  <img src="assets/demo.gif" alt="Full-screen Hyprland capture of a workspace slide between two desktops, then the scratchpad opening from the bottom and closing out the top">
+</p>
 
 Full-screen 60 fps capture on a real Omarchy desktop, using new demo windows (fastfetch, Folio and Zed) instead of personal apps: a workspace switch between two workspaces, then the scratchpad **From bottom** opens from the bottom and closes out the top. The MP4 keeps the full 60 fps; the GIF above is a smaller inline copy. [Watch the MP4](assets/demo.mp4).
 
