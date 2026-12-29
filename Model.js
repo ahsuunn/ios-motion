@@ -81,6 +81,7 @@ function stateForPreset(presetId) {
     version: 1,
     preset: key,
     basePreset: key,
+    wraparound: false,
     workspace: {
       speedMs: ws.speedMs,
       style: ws.style,
@@ -171,10 +172,12 @@ function normalizeState(raw) {
   var wsOutCurve = normalizeCurve(wsIn.outCurve, wsInCurve)
   var spInCurve = normalizeCurve(spIn.inCurve, defaults.scratchpad.inCurve)
   var spOutCurve = normalizeCurve(spIn.outCurve, spInCurve)
+  var wraparound = typeof input.wraparound === "boolean" ? input.wraparound : false
   return {
     version: 1,
     preset: preset,
     basePreset: base,
+    wraparound: wraparound,
     workspace: {
       speedMs: wsSpeed,
       style: wsStyle,

@@ -109,6 +109,9 @@ def normalize(raw, fallback):
     sp_spring = sp.get("spring")
     if not isinstance(sp_spring, bool):
         sp_spring = bool(fb_sp.get("spring", True))
+    wraparound = src.get("wraparound")
+    if not isinstance(wraparound, bool):
+        wraparound = bool(fallback.get("wraparound", False))
 
     ws_in = curve(ws.get("inCurve"), fb_ws.get("inCurve"))
     ws_out = curve(ws.get("outCurve"), ws_in)
@@ -119,6 +122,7 @@ def normalize(raw, fallback):
         "version": 1,
         "preset": preset,
         "basePreset": base_preset,
+        "wraparound": wraparound,
         "workspace": {
             "speedMs": ws_speed,
             "style": ws_style,
@@ -169,6 +173,16 @@ def build_lua(state) -> str:
     sp_base_style, sp_slide_style = scratchpad_styles(sp["style"])
 
     lines = ["-- Managed by the Omarchy plugin ahsuunn.ios-motion. Do not edit by hand.", ""]
+
+    # Hyprland flips the slide direction at the lowest/highest workspace pair
+    # when workspace_wraparound is on. With only two workspaces every switch is
+    # that pair, so 1 -> 2 would slide right. The panel exposes this switch;
+    # it defaults to false for consistent order.
+    lines.append(
+        "hl.config({ animations = { workspace_wraparound = "
+        f"{'true' if bool(state.get('wraparound', False)) else 'false'} }} }})"
+    )
+    lines.append("")
 
     lines.append(curve_line("iosmWkIn", ws["inCurve"]))
     lines.append(curve_line("iosmWkOut", ws["outCurve"]))

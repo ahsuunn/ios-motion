@@ -23,6 +23,8 @@
   "styleSlideFade": "Slide + Fade",
   "styleBottom": "From bottom",
   "styleTop": "From top",
+  "wraparound": "Wraparound",
+  "wraparoundHint": "Flip direction at the first and last desktop",
   "spring": "Spring opening",
   "springHint": "Overshoot when the sheet opens",
   "statusApplied": "Applied live · persists across reloads",

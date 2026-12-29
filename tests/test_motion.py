@@ -116,6 +116,18 @@ class MotionLuaTest(unittest.TestCase):
         self.assertEqual(state["preset"], "custom")
         self.assertEqual(state["basePreset"], "ios")
 
+    def test_wraparound_toggle_defaults_off_and_passes_through(self):
+        default_state = motion.normalize(TAHOE, TAHOE)
+        self.assertFalse(default_state["wraparound"])
+        lua = motion.build_lua(default_state)
+        self.assertIn("hl.config({ animations = { workspace_wraparound = false } })", lua)
+        wrapped = motion.normalize(dict(TAHOE, wraparound=True), TAHOE)
+        self.assertTrue(wrapped["wraparound"])
+        self.assertIn(
+            "hl.config({ animations = { workspace_wraparound = true } })",
+            motion.build_lua(wrapped),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

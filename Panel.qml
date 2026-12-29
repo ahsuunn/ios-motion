@@ -48,6 +48,7 @@ Panel {
   // ---- state ---------------------------------------------------------------
   property string presetId: "tahoe"
   property string basePreset: "tahoe"
+  property bool wraparound: false
   property var ws: Model.stateForPreset("tahoe").workspace
   property var sp: Model.stateForPreset("tahoe").scratchpad
   property string previewMode: "workspace"
@@ -100,10 +101,11 @@ Panel {
     if (root.presetId !== "custom") root.presetId = "custom"
   }
 
-  function setPreset(id) {
+  function setPreset(id, fullReset) {
     var state = Model.stateForPreset(id)
     root.presetId = id
     root.basePreset = id
+    if (fullReset === true) root.wraparound = false
     root.ws = state.workspace
     root.sp = state.scratchpad
     root.requestApply(0)
@@ -175,6 +177,12 @@ Panel {
     root.replayPreview()
   }
 
+  function setWraparound(value) {
+    if (root.wraparound === value) return
+    root.wraparound = value
+    root.requestApply(0)
+  }
+
   function nudgeSpeed(delta) {
     var kind = root.previewMode
     var current = kind === "workspace" ? root.ws.speedMs : root.sp.speedMs
@@ -197,6 +205,7 @@ Panel {
       version: 1,
       preset: root.presetId,
       basePreset: root.basePreset,
+      wraparound: root.wraparound,
       workspace: {
         speedMs: root.ws.speedMs,
         style: root.ws.style,
@@ -217,6 +226,7 @@ Panel {
     var state = Model.normalizeState(raw)
     root.presetId = state.preset
     root.basePreset = state.basePreset
+    root.wraparound = state.wraparound === true
     root.ws = state.workspace
     root.sp = state.scratchpad
   }
@@ -383,7 +393,7 @@ Panel {
       implicitHeight: viewportHeight + 40
       onCloseRequested: root.close()
       onTextKey: function(text, modifiers) {
-        if (text === "r" || text === "R") root.setPreset("tahoe")
+        if (text === "r" || text === "R") root.setPreset("tahoe", true)
         else if (text === "1") root.setPreset("tahoe")
         else if (text === "2") root.setPreset("ios")
         else if (text === "3") root.setPreset("snappy")
@@ -484,7 +494,7 @@ Panel {
               id: resetArea
               anchors.fill: parent
               cursorShape: Qt.PointingHandCursor
-              onClicked: root.setPreset("tahoe")
+              onClicked: root.setPreset("tahoe", true)
             }
           }
         }
@@ -758,6 +768,50 @@ Panel {
                   mutedTextColor: root.subColor
                   fontSize: 12
                   onSelected: function(value) { root.setStyle("workspace", value) }
+                }
+              }
+
+              Rectangle {
+                x: 16
+                width: parent.width - 32
+                height: 1
+                color: root.sepColor
+              }
+
+              Item {
+                width: parent.width
+                height: 46
+
+                Column {
+                  anchors.left: parent.left
+                  anchors.leftMargin: 16
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: 2
+
+                  Text {
+                    textFormat: Text.PlainText
+                    text: strings.t("wraparound")
+                    color: root.textColor
+                    font.family: root.fontFamily
+                    font.pixelSize: 15
+                  }
+                  Text {
+                    textFormat: Text.PlainText
+                    text: strings.t("wraparoundHint")
+                    color: root.subColor
+                    font.family: root.fontFamily
+                    font.pixelSize: 11
+                  }
+                }
+
+                Components.IosSwitch {
+                  anchors.right: parent.right
+                  anchors.rightMargin: 16
+                  anchors.verticalCenter: parent.verticalCenter
+                  checked: root.wraparound
+                  onColor: root.green
+                  offColor: root.fillColor
+                  onToggled: root.setWraparound(!root.wraparound)
                 }
               }
             }
